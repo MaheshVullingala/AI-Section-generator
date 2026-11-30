@@ -137,6 +137,10 @@ export function refinePrompt(ds: DesignSystem, spec: SectionSpec, current: Scene
   const focus = focusNodeId
     ? `\nSCOPE\nThe change applies to the node with id "${focusNodeId}" and its children. Do not change anything outside that node unless the request can't be done otherwise.\n`
     : "";
+  const script = current.customJs
+    ? `\n\nThis scene has a customJs script. It runs as the body of function(root, $, $$), where $("node-id") returns a node's element and $$(selector) returns every match inside the section. It also finds elements by the class names in node attrs. Keep the node ids and classes it relies on, and only change customJs when the request needs it.`
+    : "";
+  const scriptKey = current.customJs ? `, "customJs": "only include this key if customJs changed; give the complete new value"` : "";
   return `${designSystemBlock(ds)}
 
 ${specBlock(spec, "")}
@@ -147,12 +151,12 @@ ${focus}
 CHANGE REQUEST
 ${instruction}
 
-Apply the change request to the current scene. Keep node ids stable, keep everything the request does not ask to change, and keep every existing behavior working.
+Apply the change request to the current scene. Keep node ids stable, keep everything the request does not ask to change, and keep every existing behavior working.${script}
 
 RESPONSE FORMAT FOR CHANGES (use this instead of the format above)
 Return only what changed, so the response stays short:
 <rationale>One or two sentences on what you changed.</rationale>
-<patch>{"nodes": [ ...each changed node as a complete node object, including all of its children... ], "customCss": "only include this key if customCss changed; give the complete new value"}</patch>
+<patch>{"nodes": [ ...each changed node as a complete node object, including all of its children... ], "customCss": "only include this key if customCss changed; give the complete new value"${scriptKey}}</patch>
 
 Rules for the patch:
 - Each node in "nodes" replaces the existing node with the same id, together with its whole subtree. Pick the smallest node that contains the change (for example the card, not the whole section).

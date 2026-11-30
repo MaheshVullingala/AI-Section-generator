@@ -75,4 +75,11 @@ export interface Scene {
   root: SceneNode; // tag "section"
   /** Escape hatch for effects the style model can't express. Selectors use #id placeholders, e.g. "#card:hover #icon { ... }". */
   customCss?: string;
+  /**
+   * Escape hatch for bespoke interactivity the behaviors can't express (canvas drawing,
+   * custom state machines). It runs once per section instance as the body of
+   * function(root, $, $$): root is the section element, $("node-id") returns that
+   * node's element, and $$(selector) returns every match inside the section.
+   */
+  customJs?: string;
 }
