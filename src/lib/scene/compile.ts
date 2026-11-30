@@ -219,6 +219,18 @@ export function behaviorsUsed(scene: Scene): Set<string> {
   return used;
 }
 
+/** Wraps the scene's custom script so it runs once per section instance, with node lookups by id. */
+export function customJsFor(scene: Scene, rootClass: string): string {
+  const body = scene.customJs?.trim();
+  if (!body) return "";
+  const safe = body.replace(/<\/script/gi, "<\\/script");
+  return `(function(){var R=${JSON.stringify(rootClass)};document.querySelectorAll("."+R).forEach(function(root){if(root.__sgCustom)return;root.__sgCustom=true;
+var $=function(id){return root.querySelector(".n-"+String(id).replace(/[^a-zA-Z0-9_-]/g,"-"))};var $$=function(sel){return Array.prototype.slice.call(root.querySelectorAll(sel))};
+try{(function(root,$,$$){
+${safe}
+})(root,$,$$)}catch(e){console.warn("Section script failed:",e)}});})();`;
+}
+
 export function compileScene(scene: Scene, opts: CompileOptions): SectionCode {
   const { rootClass } = opts;
   const out = { base: [] as string[], media: new Map<number, string[]>() };
@@ -229,6 +241,6 @@ export function compileScene(scene: Scene, opts: CompileOptions): SectionCode {
     .filter(Boolean)
     .join("\n");
   const html = renderNode(scene.root, rootClass, true, opts, null);
-  const js = used.size ? runtimeJs(rootClass) : "";
+  const js = [used.size ? runtimeJs(rootClass) : "", customJsFor(scene, rootClass)].filter(Boolean).join("\n");
   return { html, css, js };
 }

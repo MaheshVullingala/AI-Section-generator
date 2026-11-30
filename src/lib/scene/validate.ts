@@ -69,7 +69,12 @@ export function normalizeScene(input: unknown): Scene {
   const root = node(rootIn, 0);
   if (!root) throw new Error("The design has no root element.");
   root.tag = "section";
-  return { version: 1, root, customCss: typeof obj.customCss === "string" ? obj.customCss : undefined };
+  return {
+    version: 1,
+    root,
+    customCss: typeof obj.customCss === "string" ? obj.customCss : undefined,
+    customJs: typeof obj.customJs === "string" && obj.customJs.trim() ? obj.customJs : undefined,
+  };
 }
 
 export function parseSceneJson(text: string): Scene {

@@ -139,12 +139,17 @@ export function parseRefineResponse(text: string, current: Scene): { rationale: 
   const rationale = tag(text, "rationale");
   const patchRaw = tag(text, "patch");
   if (!patchRaw || text.includes("<scene>")) return { rationale, scene: parseSceneResponse(text).scene, patched: false };
-  const patch = JSON.parse(patchRaw.slice(patchRaw.indexOf("{"), patchRaw.lastIndexOf("}") + 1)) as { nodes?: unknown; customCss?: unknown };
+  const patch = JSON.parse(patchRaw.slice(patchRaw.indexOf("{"), patchRaw.lastIndexOf("}") + 1)) as { nodes?: unknown; customCss?: unknown; customJs?: unknown };
   const nodes = Array.isArray(patch.nodes) ? patch.nodes : [];
   const { scene, applied } = applyNodePatches(current, nodes);
   const cssChanged = typeof patch.customCss === "string";
-  if (!applied && !cssChanged) throw new Error("Claude's change didn't match any element in the design. Try rephrasing it.");
-  const merged = normalizeScene({ ...scene, customCss: cssChanged ? patch.customCss : scene.customCss });
+  const jsChanged = typeof patch.customJs === "string";
+  if (!applied && !cssChanged && !jsChanged) throw new Error("Claude's change didn't match any element in the design. Try rephrasing it.");
+  const merged = normalizeScene({
+    ...scene,
+    customCss: cssChanged ? patch.customCss : scene.customCss,
+    customJs: jsChanged ? patch.customJs : scene.customJs,
+  });
   return { rationale, scene: merged, patched: true };
 }
 
