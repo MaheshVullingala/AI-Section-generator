@@ -489,6 +489,18 @@ export function Workspace({ sectionId }: { sectionId: string }) {
                 </button>
               </div>
             )}
+            {pickerOpen && !offered.length && (
+              <div className="mb-2 rounded border border-indigo-300 bg-white p-3 text-xs text-slate-700">
+                <p className="sg-label mb-1 text-indigo-600">No brand elements yet</p>
+                <p>
+                  Turn them on for this project under{" "}
+                  <Link href={`/p/${project.id}/settings`} className="text-indigo-600 underline">
+                    Design system › Brand elements
+                  </Link>
+                  , then pick them here.
+                </p>
+              </div>
+            )}
             {pickerOpen && offered.length > 0 && (
               <BrandPicker
                 offered={offered}
@@ -575,7 +587,7 @@ export function Workspace({ sectionId }: { sectionId: string }) {
                 <Button type="button" variant="ghost" className="px-2 py-1 text-xs" onClick={() => fileRef.current?.click()} disabled={images.length >= 4}>
                   + Images
                 </Button>
-                {offered.length > 0 && (
+                {project.kind === "project" && (
                   <Button type="button" variant="ghost" className="px-2 py-1 text-xs" onClick={() => setPickerOpen(!pickerOpen)} aria-expanded={pickerOpen}>
                     ◇ Brand elements
                   </Button>
