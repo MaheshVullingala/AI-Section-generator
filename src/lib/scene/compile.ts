@@ -1,6 +1,7 @@
 import type { SectionCode } from "../types";
 import { brandElement } from "../brand/elements";
 import { brandCss, brandMotion, brandSvg, validMotion } from "../brand/motions";
+import { brandColorVars } from "../brand/colors";
 import { runtimeJs } from "./runtime";
 import type { NodeStyle, Scene, SceneNode, StyleProps } from "./types";
 
@@ -197,6 +198,8 @@ function renderNode(node: SceneNode, rootClass: string, isRoot: boolean, opts: C
     attrs["data-sg-trigger"] = motion.trigger;
     if (!attrs.role) attrs.role = "img";
     if (!attrs["aria-label"]) attrs["aria-label"] = brand.name;
+    const vars = brandColorVars(node.brand.colors);
+    if (vars) attrs.style = attrs.style ? `${attrs.style};${vars}` : vars;
   }
   if (opts.editor) attrs["data-sg-id"] = node.id;
   if (tag === "img" && !("alt" in attrs)) attrs.alt = "";

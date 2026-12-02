@@ -23,6 +23,10 @@
  *   <path class="bt"/>  a trace the flow motion runs along, <path class="bm"/> the travelling markers
  *   <g class="bc"><path class="bcl"/></g>  an outline the markers morph into
  * Extra parts stay hidden unless the chosen motion shows them.
+ *
+ * The hex cubes (hexCorner below) add: <g class="hc" data-x data-y data-w data-s data-h> cubes with
+ * .be edges (.hx outline, .hy inner Y, .hyi the flipped Y), .bf faces (bf-t/l/r/b),
+ * .hcell honeycomb cells, .hroute/.hpulse the circuit route, .hseed and .hglow for script-driven motions.
  */
 
 export interface BrandElement {
@@ -37,6 +41,10 @@ export interface BrandElement {
   markup: string;
   /** Motion ids this element supports, in the order shown to people (lettered A, B, C…). "none" is always available. */
   motions: string[];
+  /** Which colours people can change: "line" (strokes) and "accent" (the gradient). */
+  colorSlots: ("line" | "accent")[];
+  /** Clip the graphic to its viewBox (for corner graphics whose shapes run off the edge). */
+  clip?: boolean;
   /** Default width when Claude or the editor adds it. */
   defaultWidth: string;
   /** Brand colours the motions use. */
@@ -127,6 +135,61 @@ function arrowField(): string {
   return `<path class="bt" d="${trace}"/>${arrows}${movers}${morph}`;
 }
 
+
+/** Mahesh's orange corner graphic: 45 arrows on a honeycomb, [baseX, yTop, yBottom, apexX, apexY]. */
+const HEX_ARROWS: [number, number, number, number, number][] = [[6.57,0.0,6.75,12.22,3.37],[19.94,17.3,24.06,14.3,20.68],[36.24,17.3,24.06,41.88,20.68],[6.57,34.97,41.73,12.22,38.35],[50.95,34.97,41.73,45.31,38.35],[66.77,34.97,41.73,72.42,38.35],[21.81,51.36,58.11,16.16,54.73],[37.63,51.36,58.11,43.28,54.73],[82.85,51.36,58.11,77.21,54.73],[98.67,51.36,58.11,104.32,54.73],[7.09,68.66,75.42,12.74,72.04],[51.0,68.66,75.42,45.35,72.04],[68.14,68.66,75.42,73.78,72.04],[112.05,68.66,75.42,106.4,72.04],[21.81,86.33,93.08,16.16,89.71],[37.63,86.33,93.08,43.28,89.71],[82.85,86.33,93.08,77.21,89.71],[98.67,86.33,93.08,104.32,89.71],[51.8,103.78,110.53,46.15,107.15],[67.62,103.78,110.53,73.26,107.15],[112.31,103.78,110.53,106.66,107.15],[37.08,121.08,127.84,42.73,124.46],[80.99,121.08,127.84,75.34,124.46],[97.59,121.08,127.84,103.24,124.46],[51.8,138.75,145.51,46.15,142.13],[67.62,138.75,145.51,73.26,142.13],[112.31,138.75,145.51,106.66,142.13],[21.81,156.21,162.96,16.16,159.58],[37.63,156.21,162.96,43.28,159.58],[82.85,156.21,162.96,77.21,159.58],[98.67,156.21,162.96,104.32,159.58],[7.09,173.51,180.27,12.74,176.89],[51.0,173.51,180.27,45.35,176.89],[68.14,173.51,180.27,73.78,176.89],[112.05,173.51,180.27,106.4,176.89],[21.81,191.18,197.94,16.16,194.56],[37.63,191.18,197.94,43.28,194.56],[82.85,191.18,197.94,77.21,194.56],[98.67,191.18,197.94,104.32,194.56],[6.57,208.64,215.39,12.22,212.01],[51.49,208.64,215.39,45.84,212.01],[67.31,208.64,215.39,72.96,212.01],[19.94,225.94,232.7,14.3,229.32],[36.77,225.94,232.7,42.42,229.32],[6.57,243.61,250.37,12.22,246.99]];
+/** Centres of the honeycomb cells the arrows sit on (radius 20). */
+const HEX_CELLS: [number, number][] = [[28.1,38.0],[28.4,212.0],[29.7,72.0],[29.7,107.0],[29.7,142.3],[29.7,176.9],[58.9,55.6],[59.4,194.7],[59.6,89.3],[59.6,159.6],[59.7,124.5],[89.3,107.2],[89.3,141.8],[90.8,72.0],[90.8,176.9]];
+/** The circuit route from the left cube's corner to the lower cube. */
+const HEX_ROUTE: [number, number][] = [[61.94, 87.4], [89.3, 103.2], [89.3, 154], [124.38, 174.2], [124.38, 196.66], [187.33, 160.32]];
+
+function hexCorner(): string {
+  const f = (n: number) => +n.toFixed(2);
+  const P = (p: number[]) => `${f(p[0])} ${f(p[1])}`;
+  const seed = (x: number, y: number) => f(Math.hypot(x - 61.9, y - 124) / 170);
+  const segs = HEX_ROUTE.slice(1).map((b, i) => [HEX_ROUTE[i], b] as const);
+  const total = segs.reduce((t, [a, b]) => t + Math.hypot(b[0] - a[0], b[1] - a[1]), 0);
+  const along = (x: number, y: number) => {
+    let best = 1e9, at = 0, acc = 0;
+    for (const [[ax, ay], [bx, by]] of segs) {
+      const dx = bx - ax, dy = by - ay, l = Math.hypot(dx, dy);
+      const u = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (l * l)));
+      const d = Math.hypot(ax + u * dx - x, ay + u * dy - y);
+      if (d < best) { best = d; at = acc + u * l; }
+      acc += l;
+    }
+    return best < 24 ? at / total : -1;
+  };
+  const cube = (cls: string, x: number, y: number) => {
+    const w = 62.94, s = 36.35, h = 72.68;
+    const T = [x, y], UR = [x + w, y + s], C = [x, y + 2 * s], UL = [x - w, y + s];
+    const LR = [x + w, y + s + h], B = [x, y + 2 * s + h], LL = [x - w, y + s + h], Ci = [x, y + h];
+    const poly = (cl: string, ps: number[][]) => `<polygon class="bf ${cl}" points="${ps.map(P).join(" ")}"/>`;
+    const line = (cl: string, a: number[], b: number[]) => `<path class="be ${cl}" pathLength="1" d="M${P(a)} L${P(b)}"/>`;
+    return (
+      `<g class="hc ${cls}" data-x="${x}" data-y="${y}" data-w="${w}" data-s="${s}" data-h="${h}">` +
+      poly("bf-t", [T, UR, C, UL]) + poly("bf-l", [UL, C, B, LL]) + poly("bf-r", [UR, C, B, LR]) + poly("bf-b", [B, LR, Ci, LL]) +
+      `<path class="be hx" pathLength="1" d="M${[T, UR, LR, B, LL, UL].map(P).join(" L")} Z"/>` +
+      line("hy", C, UL) + line("hy", C, UR) + line("hy", C, B) +
+      line("hyi", Ci, LL) + line("hyi", Ci, LR) + line("hyi", Ci, T) +
+      `</g>`
+    );
+  };
+  const hex = (cx: number, cy: number) => "M" + [0, 60, 120, 180, 240, 300].map((a) => P([cx + 20 * Math.cos((a * Math.PI) / 180), cy + 20 * Math.sin((a * Math.PI) / 180)])).join(" L") + " Z";
+  const cells = HEX_CELLS.map(([x, y]) => `<path class="hcell" pathLength="1" data-hx="${x}" data-hy="${y}" style="--sd:${seed(x, y)}" d="${hex(x, y)}"/>`).join("");
+  const arrows = HEX_ARROWS.map(([bx, y1, y2, ax, ay], i) => {
+    const cx = (2 * bx + ax) / 3, cy = (y1 + y2 + ay) / 3, rs = along(cx, cy);
+    const r = (((Math.sin((i + 1) * 12.9898) * 43758.5453) % 1) + 1) % 1;
+    return `<g class="ba${rs < 0 ? " hoff" : ""}" data-cx="${f(cx)}" data-cy="${f(cy)}" style="--sd:${seed(cx, cy)};--rd:${f(r)};--rs:${f(Math.max(rs, 0))};--yy:${f(cy / 269)}"><path d="M${bx} ${y1}L${bx} ${y2}L${ax} ${ay}Z" fill="var(--bc-grad)"/></g>`;
+  }).join("");
+  const route = "M" + HEX_ROUTE.map(P).join(" L");
+  return (
+    `<circle class="hglow" r="70" cx="-200" cy="-200" fill="var(--bc-glow)"/>` + cells + `<path class="hroute" d="${route}"/>` +
+    cube("hc1", -1, 51.06) + cube("hc2", 187.33, 160.32) + arrows +
+    `<path class="hpulse" pathLength="1" d="${route}"/><path class="hseed" d="M0 0"/>`
+  );
+}
+
 export const BRAND_ELEMENTS: BrandElement[] = [
   {
     id: "cubes-3",
@@ -137,6 +200,7 @@ export const BRAND_ELEMENTS: BrandElement[] = [
     // Back to front: lower-left cube, bottom of the stack, top of the stack.
     markup: [isoCube(50, 199, 0, -34, 26, 0.89), isoCube(150, 86, 1, 40, 22, 0.38), isoCube(100, 1, 2, 0, -44, 0)].join(""),
     motions: ["draw-tint", "stack-build", "idle-signal", "exploded", "solidify-hover", "scan-reveal"],
+    colorSlots: ["line", "accent"],
     defaultWidth: "180px",
     colors: CADENCE_COLORS,
   },
@@ -148,8 +212,22 @@ export const BRAND_ELEMENTS: BrandElement[] = [
     viewBox: "-6 -6 298 141",
     markup: arrowField(),
     motions: ["arrow-sweep", "arrow-converge", "arrow-nudge", "arrow-scatter", "arrow-repel", "arrow-ripple", "arrow-scrub", "arrow-flow", "arrow-morph"],
+    colorSlots: ["accent"],
     defaultWidth: "280px",
     colors: { ...CADENCE_COLORS, gradientFrom: "#FA4616", gradientTo: "#FFB81C" },
+  },
+  {
+    id: "hex-cubes",
+    name: "Hex cube corner",
+    description: "A corner graphic: two orange line-art isometric cubes running off the left and bottom edges, with a honeycomb of 45 small arrows on the left. Its shapes are cropped, so it reads as coming from the edge. Slightly wide (about 7:6).",
+    bestFor: "Placed flush against a section corner or edge (absolute, behind or beside content), hero backgrounds, platform or flow sections.",
+    viewBox: "0 0 313 269",
+    markup: hexCorner(),
+    motions: ["hex-bloom", "hex-chain", "hex-flip", "hex-route", "hex-light", "hex-rise"],
+    colorSlots: ["line", "accent"],
+    clip: true,
+    defaultWidth: "300px",
+    colors: { ...CADENCE_COLORS, line: "#FF8200", gradientFrom: "#FFB81C", gradientTo: "#FA4616" },
   },
 ];
 

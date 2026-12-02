@@ -1,10 +1,11 @@
 "use client";
 import { useState } from "react";
 import { BEHAVIORS, PARTS, type BehaviorType, type NodeStyle, type PartType, type SceneNode, type StyleProps } from "@/lib/scene/types";
-import type { Breakpoint } from "@/lib/types";
+import type { Breakpoint, DesignSystem } from "@/lib/types";
 import { Button, Field, Input, Select, Spinner, Textarea, cx } from "../ui";
 import { BRAND_ELEMENTS } from "@/lib/brand/elements";
-import { brandMotion, motionsFor } from "@/lib/brand/motions";
+import { brandMotion, motionsFor, validMotion } from "@/lib/brand/motions";
+import { BrandColorPicker } from "./BrandColorPicker";
 import { BrandThumb } from "../BrandThumb";
 
 type Target = { key: "base" | "hover" | "focus" | "active" | "activeState" } | { key: "responsive"; width: string };
@@ -116,7 +117,9 @@ export function Inspector({
   onDelete,
   onAskClaude,
   asking,
+  designSystem,
 }: {
+  designSystem?: DesignSystem;
   node: SceneNode;
   isRoot: boolean;
   breakpoints: Breakpoint[];
@@ -189,7 +192,7 @@ export function Inspector({
                     on ? "border-indigo-600 bg-indigo-50 text-indigo-900 ring-1 ring-indigo-600" : "border-slate-200 text-slate-700 hover:border-indigo-400",
                   )}
                 >
-                  <BrandThumb element={node.brand!.element} motion={m.id} className="h-20 w-full rounded-sm" />
+                  <BrandThumb element={node.brand!.element} motion={m.id} colors={node.brand!.colors} className="h-20 w-full rounded-sm" />
                   <span className="text-center font-medium">{m.letter === "–" ? m.label : `${m.letter}. ${m.label}`}</span>
                 </button>
               );
@@ -198,9 +201,10 @@ export function Inspector({
           <p className="text-xs text-slate-500">
             {brandMotion(node.brand.motion)?.description} Hover a tile to replay it. Set the size with Width under Style.
           </p>
+          <BrandColorPicker brand={node.brand} designSystem={designSystem} onChange={(b) => onChange({ ...node, brand: b })} />
           {BRAND_ELEMENTS.length > 1 && (
             <Field label="Element">
-              <Select value={node.brand.element} onChange={(e) => onChange({ ...node, brand: { ...node.brand!, element: e.target.value } })}>
+              <Select value={node.brand.element} onChange={(e) => onChange({ ...node, brand: { element: e.target.value, motion: validMotion(e.target.value, node.brand!.motion) } })}>
                 {BRAND_ELEMENTS.map((el) => (
                   <option key={el.id} value={el.id}>
                     {el.name}

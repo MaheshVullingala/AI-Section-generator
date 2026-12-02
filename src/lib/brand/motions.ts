@@ -144,6 +144,57 @@ export const BRAND_MOTIONS: BrandMotion[] = [
   },
 ];
 
+BRAND_MOTIONS.push(
+  {
+    id: "hex-bloom",
+    letter: "A",
+    label: "Honeycomb bloom",
+    trigger: "scroll",
+    description: "A faint honeycomb draws outward from the cube corner, each arrow spins onto its vertex, then the grid fades. Plays once on scroll.",
+    bestFor: "Hero or section-intro entrances.",
+  },
+  {
+    id: "hex-chain",
+    letter: "B",
+    label: "Chain reaction",
+    trigger: "loop",
+    description: "Every few seconds a random cell fires and a flip spreads to its neighbours, like a signal through logic.",
+    bestFor: "Background accents and how-it-works sections.",
+  },
+  {
+    id: "hex-flip",
+    letter: "C",
+    label: "Perspective flip",
+    trigger: "loop",
+    description: "The cubes flip between seen-from-above and seen-from-below, and the arrows reverse with them. Slow loop.",
+    bestFor: "Decorative corners of heroes or quote bands.",
+  },
+  {
+    id: "hex-route",
+    letter: "D",
+    label: "Circuit route",
+    trigger: "loop",
+    description: "A pulse leaves the left cube, routes along the honeycomb like a PCB trace lighting each arrow, and powers up the second cube.",
+    bestFor: "Platform or flow sections, beside a CTA.",
+  },
+  {
+    id: "hex-light",
+    letter: "E",
+    label: "Light source",
+    trigger: "pointer",
+    description: "The pointer is a lamp: cube faces turned toward it brighten and nearby arrows glow. Drifts on its own when idle.",
+    bestFor: "Interactive heroes and feature panels.",
+  },
+  {
+    id: "hex-rise",
+    letter: "F",
+    label: "Rise on scroll",
+    trigger: "scrub",
+    description: "The cubes extrude up from flat footprints as the page scrolls and the arrows lift in row by row.",
+    bestFor: "Long scroll stories and section transitions.",
+  },
+);
+
 export function brandMotion(id: string | undefined): BrandMotion | undefined {
   return BRAND_MOTIONS.find((m) => m.id === id);
 }
@@ -164,10 +215,13 @@ export function validMotion(elementId: string | undefined, motionId: string | un
 export function brandSvg(el: BrandElement, uniqueId: string): string {
   const g = `${uniqueId.replace(/[^a-zA-Z0-9_-]/g, "-")}-grad`;
   const [, , w, h] = el.viewBox.split(/\s+/).map(Number);
+  const c = el.colors;
+  // Stops read --bc-g1/--bc-g2 so a placement can swap the gradient for another brand colour.
   return (
-    `<svg viewBox="${el.viewBox}" aria-hidden="true" focusable="false" style="--bc-grad:url(#${g})">` +
+    `<svg viewBox="${el.viewBox}" aria-hidden="true" focusable="false" style="--bc-grad:url(#${g});--bc-glow:url(#${g}-glow)">` +
     `<defs><linearGradient id="${g}" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="${w || 100}" y2="${h || 100}">` +
-    `<stop offset="0" stop-color="${el.colors.gradientFrom}"/><stop offset="1" stop-color="${el.colors.gradientTo}"/></linearGradient></defs>` +
+    `<stop offset="0" stop-color="${c.gradientFrom}" style="stop-color:var(--bc-g1,${c.gradientFrom})"/><stop offset="1" stop-color="${c.gradientTo}" style="stop-color:var(--bc-g2,${c.gradientTo})"/></linearGradient>` +
+    `<radialGradient id="${g}-glow"><stop offset="0" stop-color="${c.gradientFrom}" stop-opacity=".35" style="stop-color:var(--bc-g1,${c.gradientFrom})"/><stop offset="1" stop-color="${c.gradientFrom}" stop-opacity="0" style="stop-color:var(--bc-g1,${c.gradientFrom})"/></radialGradient></defs>` +
     el.markup +
     `</svg>`
   );
@@ -191,6 +245,7 @@ export function brandCss(r: string, elements: Set<string>, motions: Set<string>)
     `${B} .bf{stroke:none;opacity:0}`,
     `${B} .br,${B} .bpin,${B} .bt,${B} .bm,${B} .bc{display:none}`,
     `${B} .ba{transform-box:fill-box;transform-origin:center}`,
+    `${B} .hyi,${B} .hcell,${B} .hroute,${B} .hpulse,${B} .hseed,${B} .hglow{display:none}`,
     `${B} .bp{transform-box:fill-box;transform-origin:50% 100%}`,
   ];
   for (const id of elements) {
@@ -200,6 +255,7 @@ export function brandCss(r: string, elements: Set<string>, motions: Set<string>)
     rules.push(
       `.${r} [data-sg-brand="${id}"]{--bc-line:${c.line};--bc-grey:${c.grey};--bc-blue:${c.blue};--bc-navy:${c.navy};--bc-red:${c.red};--bc-tint-l:${c.tintLeft};--bc-tint-r:${c.tintRight};--bc-g1:${c.gradientFrom};--bc-g2:${c.gradientTo};width:${el.defaultWidth}}`,
     );
+    if (el.clip) rules.push(`.${r} [data-sg-brand="${id}"]>svg{overflow:hidden}`);
   }
   const S = (m: string) => `.${r} [data-sg-motion="${m}"]`;
   const H = `[data-sg-motion="solidify-hover"]`;
@@ -319,6 +375,78 @@ export function brandCss(r: string, elements: Set<string>, motions: Set<string>)
       `@keyframes ${k}-tocube{0%,12%{transform:none;opacity:1}36%{transform:translate(var(--tx,0px),var(--ty,0px)) scale(.45);opacity:1}46%,74%{transform:translate(var(--tx,0px),var(--ty,0px)) scale(.45);opacity:0}84%{transform:translate(var(--tx,0px),var(--ty,0px)) scale(.45);opacity:1}100%{transform:none;opacity:1}}`,
       `@keyframes ${k}-cubedraw{0%,34%{stroke-dashoffset:1}50%,72%{stroke-dashoffset:0}86%,100%{stroke-dashoffset:1}}`,
       `@media (prefers-reduced-motion:reduce){${S("arrow-morph")} .bc{display:none}}`,
+    ],
+  });
+  const X = (m: string) => S(m);
+  const still = (m: string, extra = "") =>
+    `@media (prefers-reduced-motion:reduce){${X(m)} *{animation:none!important;transition:none!important}${extra}}`;
+  Object.assign(by, {
+    "hex-bloom": [
+      `${X("hex-bloom")} .be{stroke-dasharray:1}`,
+      `${pre("hex-bloom")} .be{stroke-dashoffset:1}`,
+      `${pre("hex-bloom")} .ba{opacity:0}`,
+      `${X("hex-bloom")}.is-played .be{animation:${k}-hdraw 1s ease-out both}`,
+      `${X("hex-bloom")}.is-played .hc2 .be{animation-delay:.9s}`,
+      `${X("hex-bloom")}.is-played .hcell{display:block;fill:none;stroke:var(--bc-g1);stroke-width:1;vector-effect:non-scaling-stroke;stroke-dasharray:1;stroke-dashoffset:1;opacity:0;animation:${k}-cell 1.9s ease-out both;animation-delay:calc(var(--sd,0) * 1.1s)}`,
+      `${X("hex-bloom")}.is-played .ba{animation:${k}-hpop .6s cubic-bezier(.2,.9,.3,1.3) both;animation-delay:calc(var(--sd,0) * 1.1s + .25s)}`,
+      `@keyframes ${k}-hdraw{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}`,
+      `@keyframes ${k}-cell{0%{stroke-dashoffset:1;opacity:1}35%{stroke-dashoffset:0;opacity:1}100%{stroke-dashoffset:0;opacity:0}}`,
+      `@keyframes ${k}-hpop{from{opacity:0;transform:rotate(-120deg) scale(0)}to{opacity:1;transform:none}}`,
+      still("hex-bloom", `${X("hex-bloom")} .hcell{display:none}`),
+    ],
+    "hex-chain": [
+      // the runtime toggles .on/.hot on arrows and sets --cd (delay by distance from the firing cell)
+      `@media (prefers-reduced-motion:no-preference){.${r}.is-enhanced [data-sg-motion="hex-chain"] .ba{opacity:.6}}`,
+      `${X("hex-chain")} .ba{transition:transform .45s cubic-bezier(.5,0,.2,1),opacity .45s;transition-delay:calc(var(--cd,0) * 1s)}`,
+      `${X("hex-chain")} .ba.on{transform:scaleX(-1)}`,
+      `.${r}.is-enhanced [data-sg-motion="hex-chain"] .ba.hot{opacity:1}`,
+      `${X("hex-chain")} .hseed{display:block;fill:none;stroke:var(--bc-g2);stroke-width:1.2;vector-effect:non-scaling-stroke;opacity:0;transform-box:fill-box;transform-origin:center}`,
+      `${X("hex-chain")} .hseed.go{animation:${k}-seed 1s ease-out}`,
+      `@keyframes ${k}-seed{0%{opacity:1;transform:scale(.4)}100%{opacity:0;transform:scale(1.6)}}`,
+      still("hex-chain"),
+    ],
+    "hex-flip": [
+      `${X("hex-flip")} .hyi{display:block}`,
+      `${X("hex-flip")} .hy,${X("hex-flip")} .hyi{stroke-dasharray:1}`,
+      `${X("hex-flip")} .hyi{stroke-dashoffset:1}`,
+      `${X("hex-flip")} .hy{animation:${k}-yout 5s cubic-bezier(.6,0,.3,1) infinite}`,
+      `${X("hex-flip")} .hyi{animation:${k}-yin 5s cubic-bezier(.6,0,.3,1) infinite}`,
+      `${X("hex-flip")} .bf-t,${X("hex-flip")} .bf-b{fill:var(--bc-line)}`,
+      `${X("hex-flip")} .bf-t{animation:${k}-ta 5s ease-in-out infinite}`,
+      `${X("hex-flip")} .bf-b{animation:${k}-tb 5s ease-in-out infinite}`,
+      `${X("hex-flip")} .ba{animation:${k}-rev 5s cubic-bezier(.6,0,.3,1) infinite;animation-delay:calc(var(--rd,0) * .25s)}`,
+      `${X("hex-flip")}.is-paused *{animation-play-state:paused}`,
+      `@keyframes ${k}-yout{0%,38%{stroke-dashoffset:0}48%,88%{stroke-dashoffset:1}98%,100%{stroke-dashoffset:0}}`,
+      `@keyframes ${k}-yin{0%,40%{stroke-dashoffset:1}50%,86%{stroke-dashoffset:0}96%,100%{stroke-dashoffset:1}}`,
+      `@keyframes ${k}-ta{0%,36%,100%{opacity:.1}48%,88%{opacity:0}}`,
+      `@keyframes ${k}-tb{0%,40%,98%,100%{opacity:0}50%,86%{opacity:.1}}`,
+      `@keyframes ${k}-rev{0%,40%{transform:none}50%,88%{transform:scaleX(-1)}98%,100%{transform:none}}`,
+      still("hex-flip"),
+    ],
+    "hex-route": [
+      `${X("hex-route")} .hroute{display:block;fill:none;stroke:var(--bc-line);stroke-opacity:.35;stroke-width:1.2;vector-effect:non-scaling-stroke;stroke-dasharray:3 3}`,
+      `${X("hex-route")} .hpulse{display:block;fill:none;stroke:var(--bc-g2);stroke-width:2.4;stroke-linecap:round;vector-effect:non-scaling-stroke;stroke-dasharray:.1 1.2;stroke-dashoffset:.1;animation:${k}-pulse 3.6s cubic-bezier(.45,0,.55,1) infinite}`,
+      `${X("hex-route")} .ba{opacity:.3;animation:${k}-lit 3.6s infinite;animation-delay:calc(var(--rs,0) * 1.98s)}`,
+      `${X("hex-route")} .ba.hoff{animation:none}`,
+      `${X("hex-route")} .hc1 .bf-t{fill:var(--bc-line);animation:${k}-charge 3.6s infinite}`,
+      `${X("hex-route")} .hc2 .bf:not(.bf-b){fill:var(--bc-line);animation:${k}-charge 3.6s infinite;animation-delay:1.98s}`,
+      `${X("hex-route")} .hc2 .be{animation:${k}-gline 3.6s infinite;animation-delay:1.98s}`,
+      `${X("hex-route")}.is-paused *{animation-play-state:paused}`,
+      `@keyframes ${k}-pulse{0%{stroke-dashoffset:.1}55%,100%{stroke-dashoffset:-1}}`,
+      `@keyframes ${k}-lit{0%{opacity:1;transform:scale(1.5)}12%{opacity:.85;transform:none}70%{opacity:.85}90%,100%{opacity:.3}}`,
+      `@keyframes ${k}-charge{0%{opacity:.22}40%,100%{opacity:0}}`,
+      `@keyframes ${k}-gline{0%{stroke:var(--bc-g2);stroke-width:2}40%,100%{stroke:var(--bc-line);stroke-width:1.2}}`,
+      still("hex-route", `${X("hex-route")} .hpulse{display:none}${X("hex-route")} .ba{opacity:1}`),
+    ],
+    "hex-light": [
+      // the runtime moves the glow and sets face and arrow opacity from the pointer (or an idle drift)
+      `${X("hex-light")} .hglow{display:block}`,
+      `${X("hex-light")} .bf{fill:var(--bc-line);transition:opacity .25s}`,
+      `${X("hex-light")} .ba{transition:opacity .25s}`,
+    ],
+    "hex-rise": [
+      // the runtime redraws the cubes at the scroll progress; without it they show complete
+      `${X("hex-rise")} .bf-t{fill:var(--bc-line);opacity:.08}`,
     ],
   });
   for (const m of motions) rules.push(...(by[m] ?? []));

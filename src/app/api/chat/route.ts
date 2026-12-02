@@ -76,7 +76,7 @@ export async function POST(request: Request) {
       const instruction = [
         last.text,
         links.length ? `Reference links (open them with web_fetch if useful): ${links.join(", ")}` : "",
-        picks.length ? `Add these brand elements to the design where they fit best:${brandPicksBlock(picks)}` : "",
+        picks.length ? `Add these brand elements to the design where they fit best:${brandPicksBlock(picks, project.designSystem)}` : "",
       ]
         .filter(Boolean)
         .join("\n");

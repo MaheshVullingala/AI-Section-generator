@@ -1,5 +1,6 @@
 import { brandElement } from "../brand/elements";
 import { validMotion } from "../brand/motions";
+import { cleanBrandColors } from "../brand/colors";
 import { BEHAVIORS, PARTS, type BehaviorType, type PartType, type Scene, type SceneNode } from "./types";
 
 const asStringMap = (v: unknown): Record<string, string> | undefined => {
@@ -63,7 +64,11 @@ export function normalizeScene(input: unknown): Scene {
     if (r.brand && typeof r.brand === "object") {
       const b = r.brand as Record<string, unknown>;
       const element = typeof b.element === "string" ? b.element : "";
-      if (brandElement(element)) n.brand = { element, motion: validMotion(element, typeof b.motion === "string" ? b.motion : undefined) };
+      if (brandElement(element)) {
+        n.brand = { element, motion: validMotion(element, typeof b.motion === "string" ? b.motion : undefined) };
+        const colors = cleanBrandColors(b.colors);
+        if (colors) n.brand.colors = colors;
+      }
     }
     if (typeof r.part === "string" && (PARTS as readonly string[]).includes(r.part)) n.part = r.part as PartType;
     if (Array.isArray(r.children)) {

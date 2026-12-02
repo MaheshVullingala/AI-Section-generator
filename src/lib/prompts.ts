@@ -4,6 +4,7 @@ import { INTERACTIONS, interactionGuidance } from "./catalog";
 import { tokenVariables } from "./tokens";
 import { brandElement } from "./brand/elements";
 import { brandCatalogForPrompt, brandMotion } from "./brand/motions";
+import { brandColorsForPrompt } from "./brand/colors";
 import type { BrandPick } from "./types";
 
 /** Stable system prompt, kept identical across requests so it can be cached. */
@@ -56,10 +57,11 @@ customCss is an escape hatch only for effects the node styles can't express (::b
 Brand elements are the brand's own graphics. Use them only when the request lists them under BRAND ELEMENTS. Place each as its own node with no text or children, e.g. {"id": "hero-cubes", "name": "Cube cluster", "tag": "div", "brand": {"element": "cubes-3", "motion": "draw-tint"}, "style": {"base": {"width": "160px"}, "responsive": {"1024": {"width": "240px"}}}}. The compiler draws and animates it, so never redraw it with svg. Size it with width only; height follows its shape. Position it with the parent's layout (grid/flex) or absolute positioning on a decorative node.
 ${brandCatalogForPrompt()}
 Placement rules:
-- Use only a motion listed for that element. Pick it by the section's role. Cube cluster: draw-tint or exploded in heroes, draw-tint or scan-reveal beside section headings, solidify-hover inside clickable cards or links, stack-build for building-block stories, idle-signal only as a quiet background or small accent. Arrow field: arrow-sweep or arrow-converge beside headings, arrow-flow or arrow-repel leading toward a CTA on its right, arrow-scrub in long scroll stories, arrow-morph in heroes that also show the cubes' idea of building, arrow-nudge or arrow-ripple as quiet accents, arrow-scatter as a one-time entrance.
-- At most one play-once motion (draw-tint, stack-build, exploded, scan-reveal, arrow-converge, arrow-scatter) in view at a time; use "none" or a quiet loop for the others.
-- Only idle-signal, arrow-nudge or arrow-ripple may sit behind text, and then keep it low-contrast (e.g. opacity .35) and aria-hidden by giving the node attrs {"aria-hidden": "true"}.
+- Use only a motion listed for that element. Pick it by the section's role. Cube cluster: draw-tint or exploded in heroes, draw-tint or scan-reveal beside section headings, solidify-hover inside clickable cards or links, stack-build for building-block stories, idle-signal only as a quiet background or small accent. Arrow field: arrow-sweep or arrow-converge beside headings, arrow-flow or arrow-repel leading toward a CTA on its right, arrow-scrub in long scroll stories, arrow-morph in heroes that also show the cubes' idea of building, arrow-nudge or arrow-ripple as quiet accents, arrow-scatter as a one-time entrance. Hex cube corner: it is cropped on its left and bottom edges, so place it flush in a section corner (absolute, e.g. left:0;bottom:0, behind content with z-index below the copy) and never floating mid-layout; hex-route or hex-bloom in platform or flow sections and heroes, hex-light in interactive heroes, hex-flip or hex-chain as quiet corner accents, hex-rise in long scroll stories.
+- At most one play-once motion (draw-tint, stack-build, exploded, scan-reveal, arrow-converge, arrow-scatter, hex-bloom) in view at a time; use "none" or a quiet loop for the others.
+- Only idle-signal, arrow-nudge, arrow-ripple, hex-chain or hex-flip may sit behind text, and then keep it low-contrast (e.g. opacity .35) and aria-hidden by giving the node attrs {"aria-hidden": "true"}.
 - The graphic must never cover copy or controls, and must look finished when still.
+- Colours: leave "colors" out to keep the element's own brand colours (the usual choice). To match a section's palette, add "colors": {"line": "#hex", "from": "#hex", "to": "#hex"} (line = strokes, from/to = the accent gradient; same value twice for a solid). Use only the allowed brand colours listed with BRAND ELEMENTS, never any other value, and keep enough contrast with the background (e.g. a light line on a navy band).
 
 ## Output rules
 - Scoping, resets, box-sizing, focus-visible outlines and reduced-motion are handled by the compiler. You still add designed hover, focus and active styles to interactive nodes.
@@ -136,7 +138,7 @@ CONSTRAINTS
 }
 
 /** Tells Claude which brand elements the person picked, and with which motion. */
-export function brandPicksBlock(picks: BrandPick[] | undefined): string {
+export function brandPicksBlock(picks: BrandPick[] | undefined, ds?: DesignSystem): string {
   const valid = (picks ?? []).filter((p) => brandElement(p.element));
   if (!valid.length) return "";
   const lines = valid.map((p) => {
@@ -144,14 +146,14 @@ export function brandPicksBlock(picks: BrandPick[] | undefined): string {
     const m = brandMotion(p.motion);
     return `- "${el.id}" (${el.name}), motion: ${m ? `"${m.id}" (${m.label}), as the person chose` : "your choice, by where you place it"}`;
   });
-  return `\nBRAND ELEMENTS (the person asked for these: include each one at least once, as a brand node)\n${lines.join("\n")}\n`;
+  return `\nBRAND ELEMENTS (the person asked for these: include each one at least once, as a brand node)\n${lines.join("\n")}\n${brandColorsForPrompt(ds)}\n`;
 }
 
 export function variantPrompt(ds: DesignSystem, spec: SectionSpec, direction: { label: string; brief: string }, brand?: BrandPick[]): string {
   return `${designSystemBlock(ds)}
 
 ${specBlock(spec, "")}
-${brandPicksBlock(brand)}
+${brandPicksBlock(brand, ds)}
 CREATIVE DIRECTION: ${direction.label}
 ${direction.brief}
 

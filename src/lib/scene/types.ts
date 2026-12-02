@@ -61,6 +61,8 @@ export interface BrandRef {
   element: string;
   /** Motion id, e.g. "draw-tint"; "none" for static. */
   motion: string;
+  /** Optional colour overrides, limited to the brand palette: line (strokes), from/to (the accent gradient). */
+  colors?: { line?: string; from?: string; to?: string };
 }
 
 export interface SceneNode {
