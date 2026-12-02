@@ -1,10 +1,10 @@
 import { BRAND_ELEMENTS, brandElement, type BrandElement } from "./elements";
 
-export type MotionTrigger = "scroll" | "loop" | "hover" | "none";
+export type MotionTrigger = "scroll" | "loop" | "hover" | "pointer" | "scrub" | "none";
 
 export interface BrandMotion {
   id: string;
-  /** Letter used in the previews Mahesh approved (A to F). */
+  /** Letter used in the previews Mahesh approved (A to F for the cubes, A to I for the arrows). */
   letter: string;
   label: string;
   trigger: MotionTrigger;
@@ -63,6 +63,78 @@ export const BRAND_MOTIONS: BrandMotion[] = [
     bestFor: "Section intros and transitions between sections.",
   },
   {
+    id: "arrow-sweep",
+    letter: "A",
+    label: "Signal sweep",
+    trigger: "loop",
+    description: "A wave of brightness travels across the arrows from left to right, like a signal passing through a circuit. Quiet loop.",
+    bestFor: "Backgrounds behind short copy and accents next to headings. Safe behind text.",
+  },
+  {
+    id: "arrow-converge",
+    letter: "B",
+    label: "Converge",
+    trigger: "scroll",
+    description: "Each arrow slides in along the direction it points, left to right, and the field locks into its pattern. Plays once on scroll.",
+    bestFor: "Openers next to a section heading.",
+  },
+  {
+    id: "arrow-nudge",
+    letter: "C",
+    label: "Pulse nudge",
+    trigger: "loop",
+    description: "Arrows tap forward in their own direction at random moments, like clock pulses. Lively loop.",
+    bestFor: "Small accents; not behind copy.",
+  },
+  {
+    id: "arrow-scatter",
+    letter: "D",
+    label: "Scatter & settle",
+    trigger: "scroll",
+    description: "Arrows tumble in from scattered spots, spinning, and click into their grid. Plays once on scroll.",
+    bestFor: "Hero visuals and 'how it works' intros.",
+  },
+  {
+    id: "arrow-repel",
+    letter: "E",
+    label: "Repel on hover",
+    trigger: "pointer",
+    description: "Arrows drift away from the pointer (or a finger) and ease back.",
+    bestFor: "Interactive accents in heroes or CTA blocks where people will move the mouse over it.",
+  },
+  {
+    id: "arrow-ripple",
+    letter: "F",
+    label: "Ripple",
+    trigger: "loop",
+    description: "A pop spreads outward from the right-hand cluster, each arrow briefly growing as the wave reaches it.",
+    bestFor: "Accents that suggest broadcasting or connectivity.",
+  },
+  {
+    id: "arrow-scrub",
+    letter: "G",
+    label: "Scroll-scrubbed",
+    trigger: "scrub",
+    description: "The arrows assemble as the page scrolls and rewind when it scrolls back, so the reader controls the motion.",
+    bestFor: "Long storytelling sections and section transitions.",
+  },
+  {
+    id: "arrow-flow",
+    letter: "H",
+    label: "Flow to a CTA",
+    trigger: "loop",
+    description: "Arrows leave the field and travel along a circuit trace that exits on the right, leading the eye to whatever sits there.",
+    bestFor: "Directly to the left of a CTA button or link.",
+  },
+  {
+    id: "arrow-morph",
+    letter: "I",
+    label: "Morph into cubes",
+    trigger: "loop",
+    description: "The arrows fly to the corners of the cube cluster, the cubes draw in, hold, then break back into the field.",
+    bestFor: "Hero visuals and brand moments that tie the arrow and cube graphics together.",
+  },
+  {
     id: "none",
     letter: "–",
     label: "No motion",
@@ -74,6 +146,18 @@ export const BRAND_MOTIONS: BrandMotion[] = [
 
 export function brandMotion(id: string | undefined): BrandMotion | undefined {
   return BRAND_MOTIONS.find((m) => m.id === id);
+}
+
+/** The motions one element supports, in display order, ending with "No motion". */
+export function motionsFor(elementId: string | undefined): BrandMotion[] {
+  const el = brandElement(elementId);
+  const ids = [...(el?.motions ?? []), "none"];
+  return ids.map((id) => brandMotion(id)).filter((m): m is BrandMotion => !!m);
+}
+
+/** The motion to use for an element: the requested one if the element supports it, otherwise none. */
+export function validMotion(elementId: string | undefined, motionId: string | undefined): string {
+  return motionsFor(elementId).some((m) => m.id === motionId) ? (motionId as string) : "none";
 }
 
 /** The element's SVG, with a gradient whose id is unique to this placement. */
@@ -105,7 +189,8 @@ export function brandCss(r: string, elements: Set<string>, motions: Set<string>)
     `${B}>svg{display:block;width:100%;height:auto;overflow:visible}`,
     `${B} .be{fill:none;stroke:var(--bc-line);stroke-width:1.2;stroke-linejoin:round;vector-effect:non-scaling-stroke}`,
     `${B} .bf{stroke:none;opacity:0}`,
-    `${B} .br,${B} .bpin{display:none}`,
+    `${B} .br,${B} .bpin,${B} .bt,${B} .bm,${B} .bc{display:none}`,
+    `${B} .ba{transform-box:fill-box;transform-origin:center}`,
     `${B} .bp{transform-box:fill-box;transform-origin:50% 100%}`,
   ];
   for (const id of elements) {
@@ -113,7 +198,7 @@ export function brandCss(r: string, elements: Set<string>, motions: Set<string>)
     if (!el) continue;
     const c = el.colors;
     rules.push(
-      `.${r} [data-sg-brand="${id}"]{--bc-line:${c.line};--bc-grey:${c.grey};--bc-blue:${c.blue};--bc-navy:${c.navy};--bc-red:${c.red};--bc-tint-l:${c.tintLeft};--bc-tint-r:${c.tintRight};--bc-g1:${c.gradientFrom};--bc-g2:${c.gradientTo}}`,
+      `.${r} [data-sg-brand="${id}"]{--bc-line:${c.line};--bc-grey:${c.grey};--bc-blue:${c.blue};--bc-navy:${c.navy};--bc-red:${c.red};--bc-tint-l:${c.tintLeft};--bc-tint-r:${c.tintRight};--bc-g1:${c.gradientFrom};--bc-g2:${c.gradientTo};width:${el.defaultWidth}}`,
     );
   }
   const S = (m: string) => `.${r} [data-sg-motion="${m}"]`;
@@ -186,13 +271,67 @@ export function brandCss(r: string, elements: Set<string>, motions: Set<string>)
       `@media (prefers-reduced-motion:reduce){${S("scan-reveal")}::after{display:none}}`,
     ],
   };
+  const A = (m: string) => `${S(m)} .ba`;
+  Object.assign(by, {
+    "arrow-sweep": [
+      `${A("arrow-sweep")}{animation:${k}-sweep 2.6s ease-in-out infinite;animation-delay:calc(var(--x,0) * 1.4s)}`,
+      `${S("arrow-sweep")}.is-paused *{animation-play-state:paused}`,
+      `@keyframes ${k}-sweep{0%,100%{opacity:.22}35%{opacity:1}60%{opacity:.22}}`,
+    ],
+    "arrow-converge": [
+      `${pre("arrow-converge")} .ba{opacity:0}`,
+      `${S("arrow-converge")}.is-played .ba{animation:${k}-converge .8s cubic-bezier(.2,.8,.2,1) both;animation-delay:calc(var(--x,0) * .9s)}`,
+      `@keyframes ${k}-converge{from{opacity:0;transform:translateX(calc(var(--d,1) * -36px))}to{opacity:1;transform:none}}`,
+    ],
+    "arrow-nudge": [
+      `${A("arrow-nudge")}{animation:${k}-nudge 2.2s cubic-bezier(.5,0,.2,1) infinite;animation-delay:calc(var(--r,0) * -2.2s)}`,
+      `${S("arrow-nudge")}.is-paused *{animation-play-state:paused}`,
+      `@keyframes ${k}-nudge{0%,70%,100%{transform:none;opacity:.55}80%{transform:translateX(calc(var(--d,1) * 5px));opacity:1}}`,
+    ],
+    "arrow-scatter": [
+      `${pre("arrow-scatter")} .ba{opacity:0}`,
+      `${S("arrow-scatter")}.is-played .ba{animation:${k}-settle 1.1s cubic-bezier(.2,.9,.25,1.15) both;animation-delay:calc(var(--r,0) * .5s)}`,
+      `@keyframes ${k}-settle{from{opacity:0;transform:translate(var(--sx,0px),var(--sy,0px)) rotate(var(--rot,0deg)) scale(.4)}to{opacity:1;transform:none}}`,
+    ],
+    "arrow-repel": [`${A("arrow-repel")}{transform:translate(var(--px,0px),var(--py,0px));transition:transform .35s cubic-bezier(.2,.8,.2,1)}`],
+    "arrow-ripple": [
+      `${A("arrow-ripple")}{animation:${k}-ripple 3s ease-out infinite;animation-delay:calc(var(--dist,0) * 1.2s)}`,
+      `${S("arrow-ripple")}.is-paused *{animation-play-state:paused}`,
+      `@keyframes ${k}-ripple{0%,30%,100%{transform:none;opacity:.6}10%{transform:scale(1.45);opacity:1}}`,
+    ],
+    "arrow-scrub": [
+      // --p (0..1) comes from the runtime's scroll listener; without it the field shows complete
+      `${A("arrow-scrub")}{--pi:clamp(0, calc((var(--p, 1) - var(--x,0) * .55) / .45), 1);opacity:calc(.08 + var(--pi) * .92);transform:translateX(calc(var(--d,1) * -70px * (1 - var(--pi)))) rotate(calc((1 - var(--pi)) * var(--rot,0deg)))}`,
+    ],
+    "arrow-flow": [
+      `${A("arrow-flow")}{opacity:.22}`,
+      `${S("arrow-flow")} .bt{display:block;fill:none;stroke:var(--bc-line);stroke-width:1.4;stroke-dasharray:4 4;vector-effect:non-scaling-stroke}`,
+      `${S("arrow-flow")} .bm{display:block;offset-rotate:auto;animation:${k}-travel 3.2s linear infinite}`,
+      `${S("arrow-flow")}.is-paused *{animation-play-state:paused}`,
+      `@keyframes ${k}-travel{0%{offset-distance:0%;opacity:0}8%{opacity:1}92%{opacity:1}100%{offset-distance:100%;opacity:0}}`,
+      `@media (prefers-reduced-motion:reduce){${S("arrow-flow")} .bm{display:none}${A("arrow-flow")}{opacity:1}}`,
+    ],
+    "arrow-morph": [
+      `${A("arrow-morph")}{animation:${k}-tocube 7s cubic-bezier(.6,0,.3,1) infinite}`,
+      `${S("arrow-morph")} .bc{display:block}`,
+      `${S("arrow-morph")} .bcl{fill:none;stroke:var(--bc-g1);stroke-width:1.3;stroke-linejoin:round;vector-effect:non-scaling-stroke;stroke-dasharray:1;stroke-dashoffset:1;animation:${k}-cubedraw 7s ease-in-out infinite}`,
+      `${S("arrow-morph")}.is-paused *{animation-play-state:paused}`,
+      `@keyframes ${k}-tocube{0%,12%{transform:none;opacity:1}36%{transform:translate(var(--tx,0px),var(--ty,0px)) scale(.45);opacity:1}46%,74%{transform:translate(var(--tx,0px),var(--ty,0px)) scale(.45);opacity:0}84%{transform:translate(var(--tx,0px),var(--ty,0px)) scale(.45);opacity:1}100%{transform:none;opacity:1}}`,
+      `@keyframes ${k}-cubedraw{0%,34%{stroke-dashoffset:1}50%,72%{stroke-dashoffset:0}86%,100%{stroke-dashoffset:1}}`,
+      `@media (prefers-reduced-motion:reduce){${S("arrow-morph")} .bc{display:none}}`,
+    ],
+  });
   for (const m of motions) rules.push(...(by[m] ?? []));
   return rules.join("\n");
 }
 
 /** Compact catalog for Claude's system prompt. */
 export function brandCatalogForPrompt(): string {
-  const els = BRAND_ELEMENTS.map((e) => `- "${e.id}" (${e.name}): ${e.description} Best for: ${e.bestFor}`).join("\n");
-  const ms = BRAND_MOTIONS.map((m) => `- "${m.id}" (${m.label}, ${m.trigger === "none" ? "static" : m.trigger === "scroll" ? "plays once on scroll" : m.trigger}): ${m.description} Fits: ${m.bestFor}`).join("\n");
-  return `Elements:\n${els}\nMotions:\n${ms}`;
+  const when: Record<MotionTrigger, string> = { scroll: "plays once on scroll", loop: "loop", hover: "on hover", pointer: "follows the pointer", scrub: "tied to scroll position", none: "static" };
+  return BRAND_ELEMENTS.map((e) => {
+    const ms = motionsFor(e.id)
+      .map((m) => `  - "${m.id}" (${m.label}, ${when[m.trigger]}): ${m.description} Fits: ${m.bestFor}`)
+      .join("\n");
+    return `- Element "${e.id}" (${e.name}): ${e.description} Best for: ${e.bestFor} Default width ${e.defaultWidth}.\n  Motions for this element (use only these):\n${ms}`;
+  }).join("\n");
 }

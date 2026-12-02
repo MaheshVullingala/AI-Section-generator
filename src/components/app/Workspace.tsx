@@ -11,7 +11,7 @@ import { VARIANT_DIRECTIONS } from "@/lib/catalog";
 import { uid } from "@/lib/tokens";
 import type { BrandPick, ChatImage, ChatMessage, Project, SavedSection, Section, SectionSpec, Variant } from "@/lib/types";
 import { BRAND_ELEMENTS, brandElement } from "@/lib/brand/elements";
-import { BRAND_MOTIONS, brandMotion } from "@/lib/brand/motions";
+import { brandMotion, motionsFor } from "@/lib/brand/motions";
 import { BrandThumb } from "../BrandThumb";
 import { makeVersion, SectionEditor } from "../editor/SectionEditor";
 import { Preview } from "../Preview";
@@ -529,7 +529,7 @@ export function Workspace({ sectionId }: { sectionId: string }) {
                       className="rounded border border-slate-300 bg-white px-1.5 py-0.5 font-mono text-[11px]"
                     >
                       <option value="auto">Let Claude choose</option>
-                      {BRAND_MOTIONS.map((m) => (
+                      {motionsFor(b.element).map((m) => (
                         <option key={m.id} value={m.id}>
                           {m.letter === "–" ? m.label : `${m.letter}. ${m.label}`}
                         </option>

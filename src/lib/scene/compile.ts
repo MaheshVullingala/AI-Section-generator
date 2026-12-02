@@ -1,6 +1,6 @@
 import type { SectionCode } from "../types";
 import { brandElement } from "../brand/elements";
-import { brandCss, brandMotion, brandSvg } from "../brand/motions";
+import { brandCss, brandMotion, brandSvg, validMotion } from "../brand/motions";
 import { runtimeJs } from "./runtime";
 import type { NodeStyle, Scene, SceneNode, StyleProps } from "./types";
 
@@ -191,7 +191,7 @@ function renderNode(node: SceneNode, rootClass: string, isRoot: boolean, opts: C
   }
   const brand = node.brand && brandElement(node.brand.element);
   if (brand && node.brand) {
-    const motion = brandMotion(node.brand.motion) ?? brandMotion("none")!;
+    const motion = brandMotion(validMotion(brand.id, node.brand.motion))!;
     attrs["data-sg-brand"] = brand.id;
     attrs["data-sg-motion"] = motion.id;
     attrs["data-sg-trigger"] = motion.trigger;
@@ -250,7 +250,7 @@ export function brandUsed(scene: Scene): { elements: Set<string>; motions: Set<s
   walk(scene.root, (n) => {
     if (n.brand && brandElement(n.brand.element)) {
       elements.add(n.brand.element);
-      motions.add(brandMotion(n.brand.motion)?.id ?? "none");
+      motions.add(validMotion(n.brand.element, n.brand.motion));
     }
   });
   return { elements, motions };
@@ -267,7 +267,7 @@ export function compileScene(scene: Scene, opts: CompileOptions): SectionCode {
     .filter(Boolean)
     .join("\n");
   const html = renderNode(scene.root, rootClass, true, opts, null);
-  const needsRuntime = used.size > 0 || [...brand.motions].some((m) => { const t = brandMotion(m)?.trigger; return t === "scroll" || t === "loop"; });
+  const needsRuntime = used.size > 0 || [...brand.motions].some((m) => { const t = brandMotion(m)?.trigger; return !!t && t !== "hover" && t !== "none"; });
   const js = [needsRuntime ? runtimeJs(rootClass) : "", customJsFor(scene, rootClass)].filter(Boolean).join("\n");
   return { html, css, js };
 }

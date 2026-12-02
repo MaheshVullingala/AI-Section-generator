@@ -4,7 +4,7 @@ import { BEHAVIORS, PARTS, type BehaviorType, type NodeStyle, type PartType, typ
 import type { Breakpoint } from "@/lib/types";
 import { Button, Field, Input, Select, Spinner, Textarea, cx } from "../ui";
 import { BRAND_ELEMENTS } from "@/lib/brand/elements";
-import { BRAND_MOTIONS, brandMotion } from "@/lib/brand/motions";
+import { brandMotion, motionsFor } from "@/lib/brand/motions";
 import { BrandThumb } from "../BrandThumb";
 
 type Target = { key: "base" | "hover" | "focus" | "active" | "activeState" } | { key: "responsive"; width: string };
@@ -174,7 +174,7 @@ export function Inspector({
       {node.brand && (
         <Section title="Brand element · motion">
           <div className="grid grid-cols-3 gap-1.5" role="radiogroup" aria-label="Motion">
-            {BRAND_MOTIONS.map((m) => {
+            {motionsFor(node.brand.element).map((m) => {
               const on = node.brand!.motion === m.id;
               return (
                 <button

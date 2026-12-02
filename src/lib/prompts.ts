@@ -56,9 +56,9 @@ customCss is an escape hatch only for effects the node styles can't express (::b
 Brand elements are the brand's own graphics. Use them only when the request lists them under BRAND ELEMENTS. Place each as its own node with no text or children, e.g. {"id": "hero-cubes", "name": "Cube cluster", "tag": "div", "brand": {"element": "cubes-3", "motion": "draw-tint"}, "style": {"base": {"width": "160px"}, "responsive": {"1024": {"width": "240px"}}}}. The compiler draws and animates it, so never redraw it with svg. Size it with width only; height follows its shape. Position it with the parent's layout (grid/flex) or absolute positioning on a decorative node.
 ${brandCatalogForPrompt()}
 Placement rules:
-- Pick the motion by the section's role: draw-tint or exploded in heroes, draw-tint or scan-reveal beside section headings, solidify-hover inside clickable cards or links, stack-build for building-block stories, idle-signal only as a quiet background or small accent.
-- At most one play-once motion (draw-tint, stack-build, exploded, scan-reveal) in view at a time; use "none" or idle-signal for the others.
-- Only idle-signal may sit behind text, and then keep it low-contrast (e.g. opacity .35) and aria-hidden by giving the node attrs {"aria-hidden": "true"}.
+- Use only a motion listed for that element. Pick it by the section's role. Cube cluster: draw-tint or exploded in heroes, draw-tint or scan-reveal beside section headings, solidify-hover inside clickable cards or links, stack-build for building-block stories, idle-signal only as a quiet background or small accent. Arrow field: arrow-sweep or arrow-converge beside headings, arrow-flow or arrow-repel leading toward a CTA on its right, arrow-scrub in long scroll stories, arrow-morph in heroes that also show the cubes' idea of building, arrow-nudge or arrow-ripple as quiet accents, arrow-scatter as a one-time entrance.
+- At most one play-once motion (draw-tint, stack-build, exploded, scan-reveal, arrow-converge, arrow-scatter) in view at a time; use "none" or a quiet loop for the others.
+- Only idle-signal, arrow-nudge or arrow-ripple may sit behind text, and then keep it low-contrast (e.g. opacity .35) and aria-hidden by giving the node attrs {"aria-hidden": "true"}.
 - The graphic must never cover copy or controls, and must look finished when still.
 
 ## Output rules

@@ -21,6 +21,16 @@ export function BrandThumb({ element, motion, className }: { element: string; mo
     el.classList.remove("is-played");
     void (el as HTMLElement).getBoundingClientRect();
     el.classList.add("is-played");
+    // Scroll-scrubbed motions have no scroll here: sweep their progress once instead.
+    if (el.getAttribute("data-sg-trigger") === "scrub" && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      const t0 = performance.now();
+      const step = (t: number) => {
+        const p = Math.min(1, (t - t0) / 1600);
+        (el as HTMLElement).style.setProperty("--p", p.toFixed(3));
+        if (p < 1) requestAnimationFrame(step);
+      };
+      requestAnimationFrame(step);
+    }
   };
   useEffect(play, [code]); // eslint-disable-line react-hooks/exhaustive-deps
 
