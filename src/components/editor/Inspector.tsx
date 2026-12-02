@@ -171,6 +171,47 @@ export function Inspector({
         )}
       </div>
 
+      {node.brand && (
+        <Section title="Brand element · motion">
+          <div className="grid grid-cols-3 gap-1.5" role="radiogroup" aria-label="Motion">
+            {BRAND_MOTIONS.map((m) => {
+              const on = node.brand!.motion === m.id;
+              return (
+                <button
+                  key={m.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={on}
+                  title={m.description}
+                  onClick={() => onChange({ ...node, brand: { ...node.brand!, motion: m.id } })}
+                  className={cx(
+                    "flex flex-col items-center gap-1 rounded border p-1 text-[10px] leading-tight transition",
+                    on ? "border-indigo-600 bg-indigo-50 text-indigo-900 ring-1 ring-indigo-600" : "border-slate-200 text-slate-700 hover:border-indigo-400",
+                  )}
+                >
+                  <BrandThumb element={node.brand!.element} motion={m.id} className="h-20 w-full rounded-sm" />
+                  <span className="text-center font-medium">{m.letter === "–" ? m.label : `${m.letter}. ${m.label}`}</span>
+                </button>
+              );
+            })}
+          </div>
+          <p className="text-xs text-slate-500">
+            {brandMotion(node.brand.motion)?.description} Hover a tile to replay it. Set the size with Width under Style.
+          </p>
+          {BRAND_ELEMENTS.length > 1 && (
+            <Field label="Element">
+              <Select value={node.brand.element} onChange={(e) => onChange({ ...node, brand: { ...node.brand!, element: e.target.value } })}>
+                {BRAND_ELEMENTS.map((el) => (
+                  <option key={el.id} value={el.id}>
+                    {el.name}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+          )}
+        </Section>
+      )}
+
       <Section title="Ask Claude">
         <Textarea
           value={ask}
@@ -190,34 +231,6 @@ export function Inspector({
         </Button>
       </Section>
 
-      {node.brand && (
-        <Section title="Brand element">
-          <div className="flex gap-3">
-            <BrandThumb key={`${node.brand.element}-${node.brand.motion}`} element={node.brand.element} motion={node.brand.motion} className="h-28 w-20 shrink-0 rounded-sm border border-slate-200 bg-white p-1" />
-            <div className="min-w-0 flex-1 space-y-2">
-              <Field label="Element">
-                <Select value={node.brand.element} onChange={(e) => onChange({ ...node, brand: { ...node.brand!, element: e.target.value } })}>
-                  {BRAND_ELEMENTS.map((el) => (
-                    <option key={el.id} value={el.id}>
-                      {el.name}
-                    </option>
-                  ))}
-                </Select>
-              </Field>
-              <Field label="Motion">
-                <Select value={node.brand.motion} onChange={(e) => onChange({ ...node, brand: { ...node.brand!, motion: e.target.value } })}>
-                  {BRAND_MOTIONS.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.letter === "–" ? m.label : `${m.letter}. ${m.label}`}
-                    </option>
-                  ))}
-                </Select>
-              </Field>
-            </div>
-          </div>
-          <p className="text-xs text-slate-500">{brandMotion(node.brand.motion)?.description} Hover the preview to replay. Set its size with Width under Style.</p>
-        </Section>
-      )}
 
       <Section title="Content">
         {isLeaf && !node.brand && (
