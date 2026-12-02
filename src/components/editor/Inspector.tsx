@@ -3,6 +3,9 @@ import { useState } from "react";
 import { BEHAVIORS, PARTS, type BehaviorType, type NodeStyle, type PartType, type SceneNode, type StyleProps } from "@/lib/scene/types";
 import type { Breakpoint } from "@/lib/types";
 import { Button, Field, Input, Select, Spinner, Textarea, cx } from "../ui";
+import { BRAND_ELEMENTS } from "@/lib/brand/elements";
+import { BRAND_MOTIONS, brandMotion } from "@/lib/brand/motions";
+import { BrandThumb } from "../BrandThumb";
 
 type Target = { key: "base" | "hover" | "focus" | "active" | "activeState" } | { key: "responsive"; width: string };
 
@@ -187,8 +190,37 @@ export function Inspector({
         </Button>
       </Section>
 
+      {node.brand && (
+        <Section title="Brand element">
+          <div className="flex gap-3">
+            <BrandThumb key={`${node.brand.element}-${node.brand.motion}`} element={node.brand.element} motion={node.brand.motion} className="h-28 w-20 shrink-0 rounded-sm border border-slate-200 bg-white p-1" />
+            <div className="min-w-0 flex-1 space-y-2">
+              <Field label="Element">
+                <Select value={node.brand.element} onChange={(e) => onChange({ ...node, brand: { ...node.brand!, element: e.target.value } })}>
+                  {BRAND_ELEMENTS.map((el) => (
+                    <option key={el.id} value={el.id}>
+                      {el.name}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+              <Field label="Motion">
+                <Select value={node.brand.motion} onChange={(e) => onChange({ ...node, brand: { ...node.brand!, motion: e.target.value } })}>
+                  {BRAND_MOTIONS.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.letter === "–" ? m.label : `${m.letter}. ${m.label}`}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+            </div>
+          </div>
+          <p className="text-xs text-slate-500">{brandMotion(node.brand.motion)?.description} Hover the preview to replay. Set its size with Width under Style.</p>
+        </Section>
+      )}
+
       <Section title="Content">
-        {isLeaf && (
+        {isLeaf && !node.brand && (
           <Field label="Text">
             <Textarea value={node.text ?? ""} onChange={(e) => onChange({ ...node, text: e.target.value })} className="min-h-16" />
           </Field>

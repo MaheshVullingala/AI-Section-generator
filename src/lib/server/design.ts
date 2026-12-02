@@ -5,7 +5,7 @@ import { refinePrompt, SYSTEM_PROMPT, variantPrompt } from "../prompts";
 import { compileScene } from "../scene/compile";
 import type { Scene } from "../scene/types";
 import { uid } from "../tokens";
-import type { DesignSystem, SectionSpec, Variant } from "../types";
+import type { BrandPick, DesignSystem, SectionSpec, Variant } from "../types";
 
 export type VariantResult = { ok: true; variant: Variant } | { ok: false; direction: string; error: string };
 
@@ -18,6 +18,7 @@ export async function generateVariant(
   direction: (typeof VARIANT_DIRECTIONS)[number],
   images: PromptImage[] = [],
   rootClass?: string,
+  brand?: BrandPick[],
 ): Promise<Variant> {
   // Every variant gets its own root class; the chosen one becomes the section's.
   const id = rootClass ? `${rootClass}-${direction.id}` : uid("sg").replace("_", "-");
@@ -26,7 +27,7 @@ export async function generateVariant(
     model: GENERATE_MODEL,
     effort: GENERATE_EFFORT,
     system: SYSTEM_PROMPT,
-    prompt: variantPrompt(ds, spec, direction) + (images.length ? REFERENCE_NOTE : ""),
+    prompt: variantPrompt(ds, spec, direction, brand) + (images.length ? REFERENCE_NOTE : ""),
     images,
   });
   const { name, rationale, scene } = parseSceneResponse(text);
@@ -39,10 +40,17 @@ export async function generateVariant(
  * generate a single direction, so each design can run in its own request
  * (and its own function time limit when hosted).
  */
-export async function generateVariants(ds: DesignSystem, spec: SectionSpec, images: PromptImage[] = [], rootClass?: string, only?: string): Promise<VariantResult[]> {
+export async function generateVariants(
+  ds: DesignSystem,
+  spec: SectionSpec,
+  images: PromptImage[] = [],
+  rootClass?: string,
+  only?: string,
+  brand?: BrandPick[],
+): Promise<VariantResult[]> {
   const directions = only ? VARIANT_DIRECTIONS.filter((d) => d.id === only) : VARIANT_DIRECTIONS;
   if (!directions.length) return [{ ok: false, direction: only ?? "", error: `Unknown design direction "${only}".` }];
-  const results = await Promise.allSettled(directions.map((d) => generateVariant(ds, spec, d, images, rootClass)));
+  const results = await Promise.allSettled(directions.map((d) => generateVariant(ds, spec, d, images, rootClass, brand)));
   return results.map((r, i) =>
     r.status === "fulfilled" ? { ok: true as const, variant: r.value } : { ok: false as const, direction: directions[i].label, error: errorMessage(r.reason).message },
   );

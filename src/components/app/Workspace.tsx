@@ -9,7 +9,10 @@ import type { Scene } from "@/lib/scene/types";
 import { store } from "@/lib/storage";
 import { VARIANT_DIRECTIONS } from "@/lib/catalog";
 import { uid } from "@/lib/tokens";
-import type { ChatImage, ChatMessage, Project, SavedSection, Section, SectionSpec, Variant } from "@/lib/types";
+import type { BrandPick, ChatImage, ChatMessage, Project, SavedSection, Section, SectionSpec, Variant } from "@/lib/types";
+import { BRAND_ELEMENTS, brandElement } from "@/lib/brand/elements";
+import { BRAND_MOTIONS, brandMotion } from "@/lib/brand/motions";
+import { BrandThumb } from "../BrandThumb";
 import { makeVersion, SectionEditor } from "../editor/SectionEditor";
 import { Preview } from "../Preview";
 import { Button, Card, Waveform, cx } from "../ui";
@@ -129,6 +132,15 @@ function ChatBubble({ m, onPickQuestion }: { m: ChatMessage; onPickQuestion?: (q
             ))}
           </div>
         )}
+        {!!m.brand?.length && (
+          <ul className="flex flex-wrap gap-1.5">
+            {m.brand.map((b) => (
+              <li key={b.element} className="rounded-sm bg-indigo-50 px-2 py-0.5 font-mono text-[11px] text-indigo-800">
+                ◇ {brandElement(b.element)?.name ?? b.element} · {brandMotion(b.motion)?.label ?? "Claude chooses"}
+              </li>
+            ))}
+          </ul>
+        )}
         {!!m.links?.length && (
           <ul className="space-y-0.5 text-xs">
             {m.links.map((l) => (
@@ -160,11 +172,68 @@ function VariantCard({ variant: v, project, section, onChoose, disabled }: { var
   );
 }
 
+const brandKey = (projectId: string) => `forma:brand:${projectId}`;
+
+/** The brand elements last sent in this project, so the picker starts with them ticked. */
+function recallBrand(projectId: string): BrandPick[] {
+  try {
+    const v = JSON.parse(localStorage.getItem(brandKey(projectId)) || "[]");
+    return Array.isArray(v) ? v.filter((b) => b && typeof b.element === "string" && typeof b.motion === "string") : [];
+  } catch {
+    return [];
+  }
+}
+function rememberBrand(projectId: string, picks: BrandPick[]) {
+  try {
+    localStorage.setItem(brandKey(projectId), JSON.stringify(picks));
+  } catch {
+    /* storage unavailable */
+  }
+}
+
+/** Lets people tick which brand elements to include in the next design or change. */
+function BrandPicker({ offered, initial, onAdd, onCancel }: { offered: typeof BRAND_ELEMENTS; initial: string[]; onAdd: (ids: string[]) => void; onCancel: () => void }) {
+  const [picked, setPicked] = useState<string[]>(initial.filter((id) => offered.some((e) => e.id === id)));
+  return (
+    <div className="mb-2 rounded border border-indigo-300 bg-white p-3 shadow-sm" role="group" aria-label="Brand elements">
+      <p className="sg-label mb-2 text-indigo-600">Add brand elements</p>
+      <div className="grid grid-cols-2 gap-2">
+        {offered.map((e) => {
+          const on = picked.includes(e.id);
+          return (
+            <button
+              key={e.id}
+              type="button"
+              aria-pressed={on}
+              onClick={() => setPicked(on ? picked.filter((x) => x !== e.id) : [...picked, e.id])}
+              className={cx("flex flex-col items-center gap-1 rounded border p-2 text-xs transition", on ? "border-indigo-600 bg-indigo-50 text-indigo-900" : "border-slate-200 text-slate-700 hover:border-indigo-400")}
+            >
+              <BrandThumb element={e.id} motion="draw-tint" className="h-24 w-16 rounded-sm bg-white" />
+              <span className="font-medium">{e.name}</span>
+            </button>
+          );
+        })}
+      </div>
+      <p className="mt-2 text-xs text-slate-500">Claude places each one where it fits. You can pick a motion for each after adding.</p>
+      <div className="mt-2 flex justify-end gap-2">
+        <Button type="button" variant="ghost" className="px-2 py-1 text-xs" onClick={onCancel}>
+          Cancel
+        </Button>
+        <Button type="button" className="px-2 py-1 text-xs" onClick={() => onAdd(picked)}>
+          {picked.length ? `Add ${picked.length}` : "Add none"}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 export function Workspace({ sectionId }: { sectionId: string }) {
   const [section, setSection] = useState<Section | null | undefined>(undefined);
   const [project, setProject] = useState<Project | null>(null);
   const [text, setText] = useState("");
   const [images, setImages] = useState<ChatImage[]>([]);
+  const [brand, setBrand] = useState<BrandPick[]>([]);
+  const [pickerOpen, setPickerOpen] = useState(false);
   const [busy, setBusy] = useState<false | "thinking" | "designing" | "refining">(false);
   const [view, setView] = useState<"options" | "editor">("editor");
   /** Designs that have arrived while the others are still generating. */
@@ -263,15 +332,23 @@ export function Workspace({ sectionId }: { sectionId: string }) {
 
   const send = async (opts: { action?: "auto" | "regenerate"; overrideText?: string } = {}) => {
     const body = (opts.overrideText ?? text).trim();
-    if (busy || (!body && !images.length && opts.action !== "regenerate")) return;
+    if (busy || (!body && !images.length && !brand.length && opts.action !== "regenerate")) return;
     let next = section;
     if (opts.action !== "regenerate" || body) {
-      const user = msg("user", body || "(reference images)", { images: images.length ? images : undefined, links: extractLinks(body), focusNodeId: focus });
+      const user = msg("user", body || (brand.length ? "Add the brand elements below." : "(reference images)"), {
+        images: images.length ? images : undefined,
+        links: extractLinks(body),
+        focusNodeId: focus,
+        brand: brand.length ? brand : undefined,
+      });
+      if (brand.length) rememberBrand(project.id, brand);
       next = { ...section, messages: [...section.messages, user] };
       await persist(next);
     }
     setText("");
     setImages([]);
+    setBrand([]);
+    setPickerOpen(false);
     const refining = hasDesign && view === "editor" && opts.action !== "regenerate";
     setBusy(refining ? "refining" : opts.action === "regenerate" ? "designing" : "thinking");
     const stage = refining ? "refining" : opts.action === "regenerate" ? "designing" : "thinking";
@@ -335,6 +412,8 @@ export function Workspace({ sectionId }: { sectionId: string }) {
     const added = await Promise.all(list.map(async (f) => ({ name: f.name || "pasted image", dataUrl: await fileToDataUrl(f) })));
     setImages((prev) => [...prev, ...added].slice(0, 4));
   };
+
+  const offered = BRAND_ELEMENTS.filter((e) => project.designSystem.brandElements?.includes(e.id));
 
   const placeholder = !section.messages.length
     ? "Describe the section you need. Add reference images or links…"
@@ -410,6 +489,47 @@ export function Workspace({ sectionId }: { sectionId: string }) {
                 </button>
               </div>
             )}
+            {pickerOpen && offered.length > 0 && (
+              <BrandPicker
+                offered={offered}
+                initial={brand.length ? brand.map((b) => b.element) : recallBrand(project.id).map((b) => b.element)}
+                onCancel={() => setPickerOpen(false)}
+                onAdd={(ids) => {
+                  const remembered = recallBrand(project.id);
+                  setBrand(ids.map((id) => brand.find((b) => b.element === id) ?? remembered.find((b) => b.element === id) ?? { element: id, motion: "auto" }));
+                  setPickerOpen(false);
+                }}
+              />
+            )}
+            {!!brand.length && (
+              <ul className="mb-2 space-y-1.5" aria-label="Brand elements to include">
+                {brand.map((b) => (
+                  <li key={b.element} className="flex items-center gap-2 rounded border border-indigo-200 bg-white py-1 pl-1 pr-2 text-xs">
+                    <BrandThumb element={b.element} motion={b.motion === "auto" ? "none" : b.motion} className="h-10 w-7 shrink-0" />
+                    <span className="min-w-0 flex-1 truncate font-medium text-slate-800">{brandElement(b.element)?.name ?? b.element}</span>
+                    <label className="sr-only" htmlFor={`motion-${b.element}`}>
+                      Motion
+                    </label>
+                    <select
+                      id={`motion-${b.element}`}
+                      value={b.motion}
+                      onChange={(e) => setBrand(brand.map((x) => (x.element === b.element ? { ...x, motion: e.target.value } : x)))}
+                      className="rounded border border-slate-300 bg-white px-1.5 py-0.5 font-mono text-[11px]"
+                    >
+                      <option value="auto">Let Claude choose</option>
+                      {BRAND_MOTIONS.map((m) => (
+                        <option key={m.id} value={m.id}>
+                          {m.letter === "–" ? m.label : `${m.letter}. ${m.label}`}
+                        </option>
+                      ))}
+                    </select>
+                    <button type="button" aria-label={`Remove ${brandElement(b.element)?.name ?? b.element}`} onClick={() => setBrand(brand.filter((x) => x !== b))} className="px-1 text-slate-400 hover:text-red-600">
+                      ×
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
             {!!images.length && (
               <div className="mb-2 flex flex-wrap gap-2">
                 {images.map((img, i) => (
@@ -455,9 +575,14 @@ export function Workspace({ sectionId }: { sectionId: string }) {
                 <Button type="button" variant="ghost" className="px-2 py-1 text-xs" onClick={() => fileRef.current?.click()} disabled={images.length >= 4}>
                   + Images
                 </Button>
+                {offered.length > 0 && (
+                  <Button type="button" variant="ghost" className="px-2 py-1 text-xs" onClick={() => setPickerOpen(!pickerOpen)} aria-expanded={pickerOpen}>
+                    ◇ Brand elements
+                  </Button>
+                )}
                 <span className="sg-label">Paste links in your message</span>
               </div>
-              <Button type="submit" disabled={!!busy || (!text.trim() && !images.length)} className="px-3 py-1.5">
+              <Button type="submit" disabled={!!busy || (!text.trim() && !images.length && !brand.length)} className="px-3 py-1.5">
                 Send
               </Button>
             </div>

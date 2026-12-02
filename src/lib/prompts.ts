@@ -2,6 +2,9 @@ import type { Scene } from "./scene/types";
 import type { DesignSystem, Project, SectionSpec } from "./types";
 import { INTERACTIONS, interactionGuidance } from "./catalog";
 import { tokenVariables } from "./tokens";
+import { brandElement } from "./brand/elements";
+import { brandCatalogForPrompt, brandMotion } from "./brand/motions";
+import type { BrandPick } from "./types";
 
 /** Stable system prompt, kept identical across requests so it can be cached. */
 export const SYSTEM_PROMPT = `You are a senior product designer and front-end engineer. You design single, production-ready, interactive website sections that a team will edit in a visual editor and then paste into webpages and CMSs (WordPress, Webflow, Shopify, HubSpot, plain HTML). Your sections should feel crafted and alive, never like a static template.
@@ -30,6 +33,7 @@ SceneNode:
   },
   "behavior": { "type": "tabs", "options": { ... } },   // optional, see Behaviors
   "part": "tab",              // optional role inside a behavior container
+  "brand": { "element": "cubes-3", "motion": "draw-tint" },   // optional, see Brand elements
   "children": [ SceneNode, ... ]
 }
 Style keys are CSS properties in camelCase or kebab-case; values are strings. Custom properties (e.g. "--accent") are allowed as keys.
@@ -47,6 +51,15 @@ customCss is an escape hatch only for effects the node styles can't express (::b
 - filter: part "filter-button" buttons with attrs "data-filter" (use "all" for all) and part "filter-item" nodes with attrs "data-tags" (space-separated).
 - compare: a container with an image, a part "after" layer holding the after image, and an input part "range" with attrs type "range", min "0", max "100", value "50".
 - parallax: on a decorative node; options: speed (e.g. "0.15"). Desktop only.
+
+## Brand elements
+Brand elements are the brand's own graphics. Use them only when the request lists them under BRAND ELEMENTS. Place each as its own node with no text or children, e.g. {"id": "hero-cubes", "name": "Cube cluster", "tag": "div", "brand": {"element": "cubes-3", "motion": "draw-tint"}, "style": {"base": {"width": "160px"}, "responsive": {"1024": {"width": "240px"}}}}. The compiler draws and animates it, so never redraw it with svg. Size it with width only; height follows its shape. Position it with the parent's layout (grid/flex) or absolute positioning on a decorative node.
+${brandCatalogForPrompt()}
+Placement rules:
+- Pick the motion by the section's role: draw-tint or exploded in heroes, draw-tint or scan-reveal beside section headings, solidify-hover inside clickable cards or links, stack-build for building-block stories, idle-signal only as a quiet background or small accent.
+- At most one play-once motion (draw-tint, stack-build, exploded, scan-reveal) in view at a time; use "none" or idle-signal for the others.
+- Only idle-signal may sit behind text, and then keep it low-contrast (e.g. opacity .35) and aria-hidden by giving the node attrs {"aria-hidden": "true"}.
+- The graphic must never cover copy or controls, and must look finished when still.
 
 ## Output rules
 - Scoping, resets, box-sizing, focus-visible outlines and reduced-motion are handled by the compiler. You still add designed hover, focus and active styles to interactive nodes.
@@ -122,11 +135,23 @@ CONSTRAINTS
 - Dark mode support via prefers-color-scheme: ${spec.constraints.darkMode ? "yes" : "no"}`;
 }
 
-export function variantPrompt(ds: DesignSystem, spec: SectionSpec, direction: { label: string; brief: string }): string {
+/** Tells Claude which brand elements the person picked, and with which motion. */
+export function brandPicksBlock(picks: BrandPick[] | undefined): string {
+  const valid = (picks ?? []).filter((p) => brandElement(p.element));
+  if (!valid.length) return "";
+  const lines = valid.map((p) => {
+    const el = brandElement(p.element)!;
+    const m = brandMotion(p.motion);
+    return `- "${el.id}" (${el.name}), motion: ${m ? `"${m.id}" (${m.label}), as the person chose` : "your choice, by where you place it"}`;
+  });
+  return `\nBRAND ELEMENTS (the person asked for these: include each one at least once, as a brand node)\n${lines.join("\n")}\n`;
+}
+
+export function variantPrompt(ds: DesignSystem, spec: SectionSpec, direction: { label: string; brief: string }, brand?: BrandPick[]): string {
   return `${designSystemBlock(ds)}
 
 ${specBlock(spec, "")}
-
+${brandPicksBlock(brand)}
 CREATIVE DIRECTION: ${direction.label}
 ${direction.brief}
 

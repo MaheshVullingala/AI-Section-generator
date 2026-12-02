@@ -55,6 +55,14 @@ export interface Behavior {
   options?: Record<string, string>;
 }
 
+/** A brand graphic (see src/lib/brand) placed in the section, drawn and animated by the compiler. */
+export interface BrandRef {
+  /** Brand element id, e.g. "cubes-3". */
+  element: string;
+  /** Motion id, e.g. "draw-tint"; "none" for static. */
+  motion: string;
+}
+
 export interface SceneNode {
   id: string; // short, unique, stable (letters, digits, dashes)
   /** A friendly name shown in the layers panel, e.g. "Headline", "Pricing card". */
@@ -67,6 +75,8 @@ export interface SceneNode {
   style?: NodeStyle;
   behavior?: Behavior;
   part?: PartType;
+  /** Renders a brand element here instead of text or children. */
+  brand?: BrandRef;
   children?: SceneNode[];
 }
 

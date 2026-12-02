@@ -1,5 +1,6 @@
 "use client";
 import { useState } from "react";
+import { BRAND_ELEMENTS } from "@/lib/brand/elements";
 import { parseCssVariables, parseTokensJson, tokensToCss } from "@/lib/tokens";
 import type { DesignSystem } from "@/lib/types";
 import { BreakpointEditor } from "./BreakpointEditor";
@@ -200,6 +201,25 @@ export function DesignSystemEditor({ value, onChange }: { value: DesignSystem; o
       <div className="grid gap-6 md:grid-cols-2">
         <Field label="Default breakpoints" help="Used for every section unless changed in the brief.">
           <BreakpointEditor value={value.breakpoints} onChange={(breakpoints) => onChange({ ...value, breakpoints })} />
+        </Field>
+        <Field label="Brand elements" help="Brand graphics people can add to designs from the chat. Each one can animate.">
+          <div className="space-y-1.5">
+            {BRAND_ELEMENTS.map((el) => {
+              const on = value.brandElements?.includes(el.id) ?? false;
+              return (
+                <label key={el.id} className="flex items-center gap-2 text-sm text-slate-700">
+                  <input
+                    type="checkbox"
+                    checked={on}
+                    onChange={() =>
+                      onChange({ ...value, brandElements: on ? (value.brandElements ?? []).filter((x) => x !== el.id) : [...(value.brandElements ?? []), el.id] })
+                    }
+                  />
+                  {el.name}
+                </label>
+              );
+            })}
+          </div>
         </Field>
         <Field label="Brand notes" help="Tone of voice, do's and don'ts, imagery style, anything Claude should respect.">
           <Textarea value={value.brandNotes} onChange={(e) => onChange({ ...value, brandNotes: e.target.value })} className="min-h-32" />

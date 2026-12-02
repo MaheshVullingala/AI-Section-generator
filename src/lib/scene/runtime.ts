@@ -69,10 +69,14 @@ parallax:function(el){if(reduce||window.matchMedia("(max-width: 767px)").matches
   function f(){var rect=el.getBoundingClientRect();var off=(rect.top+rect.height/2-window.innerHeight/2)*-speed;el.style.transform="translate3d(0,"+off.toFixed(1)+"px,0)"}
   window.addEventListener("scroll",function(){cancelAnimationFrame(raf);raf=requestAnimationFrame(f)},{passive:true});f()}
 };
+function brand(el){var t=el.getAttribute("data-sg-trigger");
+  if(t==="scroll"){if(reduce){el.classList.add("is-played");return}onVisible(el,function(){el.classList.add("is-played")},0.35)}
+  else if(t==="loop"&&!reduce&&"IntersectionObserver" in window){new IntersectionObserver(function(es){es.forEach(function(e){el.classList.toggle("is-paused",!e.isIntersecting)})}).observe(el)}}
 document.querySelectorAll("."+ROOT).forEach(function(root){
   if(root.__sgInit)return;root.__sgInit=true;root.classList.add("is-enhanced");
   var els=[root].concat(Array.prototype.slice.call(root.querySelectorAll("[data-sg-behavior]")));
   els.forEach(function(el){var t=el.getAttribute("data-sg-behavior");if(t&&B[t]){try{B[t](el)}catch(e){console.warn("Section behavior failed:",t,e)}}});
+  Array.prototype.slice.call(root.querySelectorAll("[data-sg-brand]")).forEach(function(el){try{brand(el)}catch(e){console.warn("Brand motion failed:",e)}});
 });
 })();`;
 
