@@ -276,6 +276,7 @@ export function SectionEditor({
                   }}
                   onAskClaude={(text) => askClaude(text, selected.id)}
                   asking={busy}
+                  designSystem={designSystem}
                 />
               ) : (
                 <p className="text-sm text-slate-600">Click any element in the preview, or pick a layer, to edit it.</p>

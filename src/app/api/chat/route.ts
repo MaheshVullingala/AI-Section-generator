@@ -1,9 +1,11 @@
 import { BRIEF_MODEL, complete, errorMessage, imagesFromDataUrls } from "@/lib/claude";
-import { BRIEF_SYSTEM, briefPrompt, specFromBrief } from "@/lib/prompts";
+import { BRIEF_SYSTEM, brandPicksBlock, briefPrompt, specFromBrief } from "@/lib/prompts";
+import { brandElement } from "@/lib/brand/elements";
+import { brandMotion } from "@/lib/brand/motions";
 import type { Scene } from "@/lib/scene/types";
 import { requireMember } from "@/lib/server/auth";
 import { generateVariants, refineDesign } from "@/lib/server/design";
-import type { ChatMessage, Project, Section } from "@/lib/types";
+import type { BrandPick, ChatMessage, Project, Section } from "@/lib/types";
 
 export const maxDuration = 300;
 
@@ -24,10 +26,23 @@ function tag(text: string, name: string): string {
   return m ? m[1].trim() : "";
 }
 
+/** The brand elements from the newest message that picked any, limited to ones this project offers. */
+function latestBrandPicks(messages: ChatMessage[], project: Project): BrandPick[] {
+  const allowed = new Set(project.designSystem.brandElements ?? []);
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const picks = messages[i].role === "user" ? messages[i].brand : undefined;
+    if (picks?.length) return picks.filter((p) => allowed.has(p.element) && brandElement(p.element));
+  }
+  return [];
+}
+
+const brandNote = (picks: BrandPick[]) =>
+  picks.map((p) => `${brandElement(p.element)?.name ?? p.element} (${brandMotion(p.motion)?.label ?? "motion: designer's choice"})`).join(", ");
+
 function transcript(messages: ChatMessage[]): string {
   return messages
     .map((m) => {
-      const extras = [m.images?.length ? `[${m.images.length} reference image(s)]` : "", m.links?.length ? `[links: ${m.links.join(", ")}]` : ""]
+      const extras = [m.images?.length ? `[${m.images.length} reference image(s)]` : "", m.links?.length ? `[links: ${m.links.join(", ")}]` : "", m.brand?.length ? `[brand elements to include: ${brandNote(m.brand)}]` : ""]
         .filter(Boolean)
         .join(" ");
       const text = m.kind === "variants" ? `${m.text} (3 designs were shown)` : m.text;
@@ -57,7 +72,14 @@ export async function POST(request: Request) {
     // Refine the chosen design. The client sends the current scene only when refining.
     if (action === "auto" && scene && last?.role === "user") {
       const links = last.links ?? [];
-      const instruction = [last.text, links.length ? `Reference links (open them with web_fetch if useful): ${links.join(", ")}` : ""].filter(Boolean).join("\n");
+      const picks = last.brand?.length ? latestBrandPicks([last], project) : [];
+      const instruction = [
+        last.text,
+        links.length ? `Reference links (open them with web_fetch if useful): ${links.join(", ")}` : "",
+        picks.length ? `Add these brand elements to the design where they fit best:${brandPicksBlock(picks, project.designSystem)}` : "",
+      ]
+        .filter(Boolean)
+        .join("\n");
       const result = await refineDesign({
         ds: project.designSystem,
         spec: section.spec,
@@ -75,7 +97,7 @@ export async function POST(request: Request) {
     // Regenerate from the existing brief.
     if (action === "regenerate" && section.brief) {
       const spec = specFromBrief(project, section.brief, section.spec);
-      const variants = await generateVariants(project.designSystem, spec, imagesFromDataUrls(userImages.slice(-4).map((i) => i.dataUrl)), section.id, direction);
+      const variants = await generateVariants(project.designSystem, spec, imagesFromDataUrls(userImages.slice(-4).map((i) => i.dataUrl)), section.id, direction, latestBrandPicks(section.messages, project));
       log(`designed ${direction ?? "all"} (${variants.filter((v) => v.ok).length}/${variants.length} ok)`);
       for (const v of variants) if (!v.ok) console.error(`[chat] ${section.id} ${v.direction} failed: ${v.error}`);
       if (variants.every((v) => !v.ok)) return Response.json({ error: (variants[0] as { error: string }).error }, { status: 502 });

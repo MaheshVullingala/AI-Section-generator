@@ -28,6 +28,8 @@ export interface DesignSystem {
   other: Record<string, string>; // any other tokens (motion, z-index, ...)
   breakpoints: Breakpoint[];
   brandNotes: string;
+  /** Brand elements (ids from src/lib/brand/elements.ts) people can add to designs in this project. */
+  brandElements?: string[];
   updatedAt: number;
 }
 
@@ -125,12 +127,20 @@ export interface ChatImage {
   dataUrl: string;
 }
 
+/** A brand element picked in the chat composer. motion "auto" lets Claude choose. */
+export interface BrandPick {
+  element: string;
+  motion: string;
+}
+
 export interface ChatMessage {
   id: string;
   role: "user" | "assistant";
   text: string;
   images?: ChatImage[];
   links?: string[];
+  /** Brand elements the person asked to include. */
+  brand?: BrandPick[];
   /** What an assistant message did, for rendering. */
   kind?: "text" | "questions" | "variants" | "refined" | "error";
   /** Selected element the user was talking about, if any. */

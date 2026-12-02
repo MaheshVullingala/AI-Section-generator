@@ -1,4 +1,7 @@
 import type { SectionCode } from "../types";
+import { brandElement } from "../brand/elements";
+import { brandCss, brandMotion, brandSvg, validMotion } from "../brand/motions";
+import { brandColorVars } from "../brand/colors";
 import { runtimeJs } from "./runtime";
 import type { NodeStyle, Scene, SceneNode, StyleProps } from "./types";
 
@@ -187,6 +190,17 @@ function renderNode(node: SceneNode, rootClass: string, isRoot: boolean, opts: C
     attrs["data-sg-reveal"] = "";
     attrs.style = `--i:${revealIndex.i++}`;
   }
+  const brand = node.brand && brandElement(node.brand.element);
+  if (brand && node.brand) {
+    const motion = brandMotion(validMotion(brand.id, node.brand.motion))!;
+    attrs["data-sg-brand"] = brand.id;
+    attrs["data-sg-motion"] = motion.id;
+    attrs["data-sg-trigger"] = motion.trigger;
+    if (!attrs.role) attrs.role = "img";
+    if (!attrs["aria-label"]) attrs["aria-label"] = brand.name;
+    const vars = brandColorVars(node.brand.colors);
+    if (vars) attrs.style = attrs.style ? `${attrs.style};${vars}` : vars;
+  }
   if (opts.editor) attrs["data-sg-id"] = node.id;
   if (tag === "img" && !("alt" in attrs)) attrs.alt = "";
   if (tag === "button" && !("type" in attrs)) attrs.type = "button";
@@ -201,6 +215,7 @@ function renderNode(node: SceneNode, rootClass: string, isRoot: boolean, opts: C
     return `<svg ${attrStr}${cleanedOwn} aria-hidden="${attrs["aria-label"] ? "false" : "true"}">${inner}</svg>`;
   }
   if (VOID.has(tag)) return `<${tag} ${attrStr}>`;
+  if (brand) return `<${tag} ${attrStr}>${brandSvg(brand, `${rootClass}-${node.id}`)}</${tag}>`;
 
   // children of a reveal container get staggered indexes
   const childReveal = node.behavior?.type === "reveal" ? { i: 0 } : null;
@@ -231,16 +246,31 @@ ${safe}
 })(root,$,$$)}catch(e){console.warn("Section script failed:",e)}});})();`;
 }
 
+/** Brand elements and motions placed in the scene, so exports carry only those. */
+export function brandUsed(scene: Scene): { elements: Set<string>; motions: Set<string> } {
+  const elements = new Set<string>();
+  const motions = new Set<string>();
+  walk(scene.root, (n) => {
+    if (n.brand && brandElement(n.brand.element)) {
+      elements.add(n.brand.element);
+      motions.add(validMotion(n.brand.element, n.brand.motion));
+    }
+  });
+  return { elements, motions };
+}
+
 export function compileScene(scene: Scene, opts: CompileOptions): SectionCode {
   const { rootClass } = opts;
   const out = { base: [] as string[], media: new Map<number, string[]>() };
   walk(scene.root, (n) => nodeCss(n, scene.root, rootClass, out));
   const media = [...out.media.entries()].sort((a, b) => a[0] - b[0]).map(([w, rules]) => `@media (min-width:${w}px){${rules.join("")}}`);
   const used = behaviorsUsed(scene);
-  const css = [behaviorCss(rootClass, used), out.base.join("\n"), media.join("\n"), scopeCustomCss(scene.customCss ?? "", scene, rootClass)]
+  const brand = brandUsed(scene);
+  const css = [behaviorCss(rootClass, used), brandCss(rootClass, brand.elements, brand.motions), out.base.join("\n"), media.join("\n"), scopeCustomCss(scene.customCss ?? "", scene, rootClass)]
     .filter(Boolean)
     .join("\n");
   const html = renderNode(scene.root, rootClass, true, opts, null);
-  const js = [used.size ? runtimeJs(rootClass) : "", customJsFor(scene, rootClass)].filter(Boolean).join("\n");
+  const needsRuntime = used.size > 0 || [...brand.motions].some((m) => { const t = brandMotion(m)?.trigger; return !!t && t !== "hover" && t !== "none"; });
+  const js = [needsRuntime ? runtimeJs(rootClass) : "", customJsFor(scene, rootClass)].filter(Boolean).join("\n");
   return { html, css, js };
 }
