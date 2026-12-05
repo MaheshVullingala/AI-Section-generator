@@ -4,16 +4,14 @@ import type { ReactNode } from "react";
 import { Logo } from "../ui";
 import { AccountMenu } from "./AuthGate";
 
-/** Circuit traces behind the app. Pulses of light travel along two of them. */
+/** Static circuit traces behind the app. */
 export function Traces() {
   const a = "M0 120 H22 L26 160 H52 L56 120 H100";
   const b = "M0 820 H30 L34 780 H70 L74 820 H100";
   return (
     <svg className="sg-traces" viewBox="0 0 100 1000" preserveAspectRatio="none" aria-hidden>
       <path d={a} />
-      <path className="sg-pulse" d={a} />
       <path d={b} />
-      <path className="sg-pulse sg-amp" d={b} />
       <path d="M64 0 V60 L68 120 V1000" />
       <path d="M8 1000 V900 L12 860 V820" />
     </svg>
