@@ -121,29 +121,6 @@ h3 {
   stroke: var(--sg-trace);
   stroke-width: 1.5;
 }
-.sg-traces path.sg-pulse {
-  opacity: 1;
-  stroke: var(--sg-signal);
-  stroke-width: 2;
-  stroke-dasharray: 40 1400;
-  animation: sg-run 7s linear infinite;
-  filter: drop-shadow(0 0 4px var(--sg-signal));
-}
-.sg-traces path.sg-pulse.sg-amp {
-  stroke: var(--sg-amp);
-  animation-duration: 10s;
-  animation-delay: -4s;
-  filter: drop-shadow(0 0 4px var(--sg-amp));
-}
-@keyframes sg-run {
-  from {
-    stroke-dashoffset: 0;
-  }
-  to {
-    stroke-dashoffset: -1440;
-  }
-}
-
 /* Corner brackets that lock on when a card is hovered or focused. */
 .sg-lock {
   position: relative;
@@ -238,9 +215,6 @@ h3 {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .sg-traces path.sg-pulse {
-    display: none;
-  }
   .sg-blink,
   .sg-wave path,
   .sg-scan::after {

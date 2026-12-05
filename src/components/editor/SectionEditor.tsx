@@ -1,6 +1,6 @@
 "use client";
 import { authHeaders } from "@/lib/supabase";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { checkSection, fixIssuesInstruction } from "@/lib/check";
 import { compileScene } from "@/lib/scene/compile";
 import { duplicateNode, findNode, findParent, moveNode, removeNode, updateNode } from "@/lib/scene/ops";
@@ -50,6 +50,7 @@ function Issues({ issues }: { issues: string[] }) {
 /**
  * The editing workspace: preview with click-to-select, layers, inspector, Claude refinements,
  * version history and export. Manual edits collect in a draft with undo/redo until saved as a version.
+ * The draft is stored with the section as you edit, so leaving the page never loses it.
  */
 export function SectionEditor({
   section,
@@ -60,6 +61,8 @@ export function SectionEditor({
   hideRefinePanel,
   onWorkingSceneChange,
   onSelectionChange,
+  onAskInChat,
+  onDraftChange,
 }: {
   section: SavedSection;
   designSystem: DesignSystem;
@@ -71,9 +74,18 @@ export function SectionEditor({
   /** Reports the design on screen, including unsaved edits. */
   onWorkingSceneChange?: (scene: Scene | undefined) => void;
   onSelectionChange?: (id: string | null) => void;
+  /** When a chat drives refinements, sends the person there to ask about the selected element. */
+  onAskInChat?: () => void;
+  /** Stores hand edits that aren't a version yet (undefined clears them). */
+  onDraftChange: (draft: SavedSection["draft"]) => void;
 }) {
   const [versionIdx, setVersionIdx] = useState(initialVersion ?? section.versions.length - 1);
-  const [history, setHistory] = useState<Scene[]>([]); // draft states; last is current
+  // Draft states; last is current. Starts from a stored draft if it was made on the version shown.
+  const [history, setHistory] = useState<Scene[]>(() => {
+    const d = section.draft;
+    const v = section.versions[initialVersion ?? section.versions.length - 1];
+    return d && v && d.baseVersionId === v.id ? [d.scene] : [];
+  });
   const [future, setFuture] = useState<Scene[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [mode, setMode] = useState<"edit" | "interact">("edit");
@@ -93,6 +105,42 @@ export function SectionEditor({
   const selected = scene && selectedId ? findNode(scene, selectedId) : null;
 
   useEffect(() => onWorkingSceneChange?.(scene), [scene, onWorkingSceneChange]);
+
+  // Keep the draft stored with the section, shortly after each edit and when the editor closes.
+  const saveDraftRef = useRef(onDraftChange);
+  useEffect(() => {
+    saveDraftRef.current = onDraftChange;
+  }, [onDraftChange]);
+  const draft = dirty && scene ? { baseVersionId: version.id, scene } : undefined;
+  const pendingDraft = useRef<SavedSection["draft"] | null>(null);
+  const flushDraft = useCallback(() => {
+    if (pendingDraft.current === null) return;
+    const d = pendingDraft.current;
+    pendingDraft.current = null;
+    saveDraftRef.current(d);
+  }, []);
+  useEffect(() => {
+    const stored = section.draft;
+    if (draft?.scene === stored?.scene && draft?.baseVersionId === stored?.baseVersionId) {
+      pendingDraft.current = null;
+      return;
+    }
+    pendingDraft.current = draft;
+    const t = setTimeout(flushDraft, 600);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [history]);
+  useEffect(() => flushDraft, [flushDraft]);
+  useEffect(() => {
+    // Warn only while the latest edits haven't been handed to storage yet.
+    const onLeave = (e: BeforeUnloadEvent) => {
+      if (pendingDraft.current === null) return;
+      flushDraft();
+      e.preventDefault();
+    };
+    window.addEventListener("beforeunload", onLeave);
+    return () => window.removeEventListener("beforeunload", onLeave);
+  }, [flushDraft]);
   useEffect(() => onSelectionChange?.(selected ? selected.id : null), [selected, onSelectionChange]);
 
   const edit = (next: Scene) => {
@@ -115,7 +163,8 @@ export function SectionEditor({
     const v = makeVersion(compiled, label, newIssues ?? checkSection(compiled, rootClass, section.spec), s);
     // Saving from an older version drops the versions after it, like undo/redo.
     const versions = [...section.versions.slice(0, versionIdx + 1), v];
-    onChange({ ...section, versions });
+    pendingDraft.current = null;
+    onChange({ ...section, versions, draft: undefined });
     setVersionIdx(versions.length - 1);
     setHistory([]);
     setFuture([]);
@@ -156,7 +205,7 @@ export function SectionEditor({
   const editorBinding = useMemo(() => ({ selectedId, onSelect }), [selectedId, onSelect]);
 
   const switchVersion = (i: number) => {
-    if (dirty && !window.confirm("Discard your unsaved edits?")) return;
+    if (dirty && !window.confirm("Discard your draft edits?")) return;
     setHistory([]);
     setFuture([]);
     setVersionIdx(i);
@@ -192,7 +241,7 @@ export function SectionEditor({
             </Button>
             {dirty && (
               <>
-                <span className="text-amber-700">Unsaved edits</span>
+                <span className="text-amber-700" title="Your edits are kept as a draft until you save them as a version.">Draft (kept)</span>
                 <Button className="px-2.5 py-1" onClick={() => commit(scene, "Manual edits")}>
                   Save as new version
                 </Button>
@@ -274,7 +323,8 @@ export function SectionEditor({
                     edit(removeNode(scene, selected.id));
                     setSelectedId(parent?.id ?? null);
                   }}
-                  onAskClaude={(text) => askClaude(text, selected.id)}
+                  onAskClaude={hideRefinePanel ? undefined : (text) => askClaude(text, selected.id)}
+                  onAskInChat={onAskInChat}
                   asking={busy}
                   designSystem={designSystem}
                 />

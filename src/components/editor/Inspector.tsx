@@ -116,6 +116,7 @@ export function Inspector({
   onDuplicate,
   onDelete,
   onAskClaude,
+  onAskInChat,
   asking,
   designSystem,
 }: {
@@ -126,7 +127,10 @@ export function Inspector({
   onChange: (n: SceneNode) => void;
   onDuplicate: () => void;
   onDelete: () => void;
-  onAskClaude: (instruction: string) => void;
+  /** Asks Claude to change just this element. Left out when the chat does that instead. */
+  onAskClaude?: (instruction: string) => void;
+  /** Moves the person to the chat, which targets the selected element. */
+  onAskInChat?: () => void;
   asking: boolean;
 }) {
   const [target, setTarget] = useState<Target>({ key: "base" });
@@ -216,25 +220,33 @@ export function Inspector({
         </Section>
       )}
 
-      <Section title="Ask Claude">
-        <Textarea
-          value={ask}
-          onChange={(e) => setAsk(e.target.value)}
-          placeholder={`Change just this ${node.name || node.tag}, e.g. "make it a 3-step timeline with icons"`}
-          className="min-h-16"
-        />
-        <Button
-          className="w-full"
-          disabled={asking || !ask.trim()}
-          onClick={() => {
-            onAskClaude(ask);
-            setAsk("");
-          }}
-        >
-          {asking && <Spinner />} {asking ? "Claude is editing…" : "Ask Claude"}
-        </Button>
-      </Section>
-
+      {onAskClaude ? (
+        <Section title="Ask Claude">
+          <Textarea
+            value={ask}
+            onChange={(e) => setAsk(e.target.value)}
+            placeholder={`Change just this ${node.name || node.tag}, e.g. "make it a 3-step timeline with icons"`}
+            className="min-h-16"
+          />
+          <Button
+            className="w-full"
+            disabled={asking || !ask.trim()}
+            onClick={() => {
+              onAskClaude(ask);
+              setAsk("");
+            }}
+          >
+            {asking && <Spinner />} {asking ? "Claude is editing…" : "Ask Claude"}
+          </Button>
+        </Section>
+      ) : onAskInChat ? (
+        <p className="rounded bg-indigo-50 px-3 py-2 text-sm text-slate-700">
+          To have Claude change just this {node.name || node.tag}, type in the chat. It&apos;s targeting this element now.{" "}
+          <button type="button" onClick={onAskInChat} className="font-medium text-indigo-600 underline">
+            Go to chat
+          </button>
+        </p>
+      ) : null}
 
       <Section title="Content">
         {isLeaf && !node.brand && (
