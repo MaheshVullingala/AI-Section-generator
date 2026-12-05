@@ -6,6 +6,7 @@ import { newSection, store } from "@/lib/storage";
 import type { Project, Section } from "@/lib/types";
 import { Preview } from "../Preview";
 import { Button, Card } from "../ui";
+import { SectionActions } from "./SectionActions";
 import { Shell, Swatches, timeAgo } from "./Shell";
 
 export function ProjectView({ projectId }: { projectId: string }) {
@@ -71,21 +72,36 @@ export function ProjectView({ projectId }: { projectId: string }) {
           {sections.map((s) => {
             const v = s.versions[s.versions.length - 1];
             return (
-              <Link key={s.id} href={`/s/${s.id}`} className="sg-lock group rounded-md border border-slate-200 bg-white transition hover:-translate-y-0.5 hover:border-slate-300 focus-visible:outline-none">
-                <div className="pointer-events-none h-48 overflow-hidden rounded-t-md border-b border-slate-200 bg-slate-50 p-2">
-                  {v ? (
-                    <Preview code={v} designSystem={project.designSystem} rootClass={s.id} breakpoints={project.designSystem.breakpoints} compact />
-                  ) : (
-                    <div className="sg-label grid h-full place-items-center">{s.variants.length ? "3 options to choose from" : "No design yet"}</div>
-                  )}
+              <div key={s.id} className="sg-lock group flex flex-col rounded-md border border-slate-200 bg-white transition hover:border-slate-300">
+                <Link href={`/s/${s.id}`} className="block rounded-t-md focus-visible:outline-2 focus-visible:outline-indigo-500" aria-label={`Open ${s.title}`}>
+                  <div className="pointer-events-none h-48 overflow-hidden rounded-t-md border-b border-slate-200 bg-slate-50 p-2">
+                    {v ? (
+                      <Preview code={v} designSystem={project.designSystem} rootClass={s.id} breakpoints={project.designSystem.breakpoints} compact />
+                    ) : (
+                      <div className="sg-label grid h-full place-items-center">{s.variants.length ? "3 options to choose from" : "No design yet"}</div>
+                    )}
+                  </div>
+                </Link>
+                <div className="p-4 pb-3">
+                  <SectionActions
+                    section={s}
+                    title={
+                      <div>
+                        <Link href={`/s/${s.id}`} className="font-semibold text-slate-900 hover:text-indigo-600">
+                          <h2>{s.title}</h2>
+                        </Link>
+                        <p className="sg-label mt-1">
+                          {s.versions.length ? `v${s.versions.length}` : "In progress"}
+                          {s.draft ? " + draft" : ""} · {timeAgo(s.updatedAt)}
+                        </p>
+                      </div>
+                    }
+                    onRenamed={(n) => setSections((all) => all.map((x) => (x.id === n.id ? n : x)))}
+                    onDuplicated={(c) => setSections((all) => [c, ...all])}
+                    onDeleted={(id) => setSections((all) => all.filter((x) => x.id !== id))}
+                  />
                 </div>
-                <div className="p-4">
-                  <h2 className="font-semibold text-slate-900 group-hover:text-indigo-600">{s.title}</h2>
-                  <p className="sg-label mt-1">
-                    {s.versions.length ? `v${s.versions.length}` : "In progress"} · {timeAgo(s.updatedAt)}
-                  </p>
-                </div>
-              </Link>
+              </div>
             );
           })}
         </div>

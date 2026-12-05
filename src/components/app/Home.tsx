@@ -6,6 +6,7 @@ import { BUSINESS_TYPES } from "@/lib/catalog";
 import { blankProject, newProject, newSection, store } from "@/lib/storage";
 import type { Project, Section } from "@/lib/types";
 import { Button, Card, Field, Input, Select, Textarea, Waveform } from "../ui";
+import { SectionActions } from "./SectionActions";
 import { Shell, Swatches, timeAgo } from "./Shell";
 
 export function Home() {
@@ -149,11 +150,19 @@ export function Home() {
           </h2>
           <ul className="divide-y divide-slate-200 rounded-md border border-slate-200 bg-white">
             {quick.map((s) => (
-              <li key={s.id}>
-                <Link href={`/s/${s.id}`} className="flex items-center justify-between px-4 py-3 text-sm hover:bg-slate-100 hover:text-indigo-600">
-                  <span className="font-medium text-slate-800">{s.title}</span>
-                  <span className="sg-label">{timeAgo(s.updatedAt)}</span>
-                </Link>
+              <li key={s.id} className="px-4 py-3">
+                <SectionActions
+                  section={s}
+                  title={
+                    <Link href={`/s/${s.id}`} className="flex items-center justify-between text-sm hover:text-indigo-600">
+                      <span className="font-medium text-slate-800">{s.title}</span>
+                      <span className="sg-label">{timeAgo(s.updatedAt)}</span>
+                    </Link>
+                  }
+                  onRenamed={(n) => setSections((all) => all.map((x) => (x.id === n.id ? n : x)))}
+                  onDuplicated={(c) => setSections((all) => [c, ...all])}
+                  onDeleted={(id) => setSections((all) => all.filter((x) => x.id !== id))}
+                />
               </li>
             ))}
           </ul>
