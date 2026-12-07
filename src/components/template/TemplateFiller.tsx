@@ -7,7 +7,7 @@ import type { SceneNode } from "@/lib/scene/types";
 import { applyContent, groupMembership, itemsFor, newItemKey, pathFor, setItems, templateValue } from "@/lib/template/apply";
 import { cleanSvg, ICONS } from "@/lib/template/icons";
 import { ANIMATION_PRESETS } from "@/lib/template/presets";
-import type { FieldSlot, FieldValue, FillContent, GroupItem, GroupSlot, IconValue, ImageValue, LinkValue, TemplateVersion } from "@/lib/template/types";
+import { fieldKey, type FieldSlot, type FieldValue, type FillContent, type GroupItem, type GroupSlot, type IconValue, type ImageValue, type LinkValue, type TemplateVersion } from "@/lib/template/types";
 import { uploadImage } from "@/lib/upload";
 import { BrandThumb } from "../BrandThumb";
 import { Preview } from "../Preview";
@@ -62,7 +62,13 @@ export function TemplateFiller({
   }, [content]);
 
   const membership = useMemo(() => groupMembership(scene, slots), [scene, slots]);
-  const fieldsByNode = useMemo(() => new Map(slots.fields.map((f) => [f.node, f])), [slots.fields]);
+  // The field shown for each element: its visible content first, attribute fields only if that's all there is.
+  const fieldsByNode = useMemo(() => {
+    const m = new Map<string, FieldSlot>();
+    for (const f of slots.fields) if (!f.attr && !m.has(f.node)) m.set(f.node, f);
+    for (const f of slots.fields) if (!m.has(f.node)) m.set(f.node, f);
+    return m;
+  }, [slots.fields]);
 
   const applied = useMemo(() => applyContent(tv, previewContent), [tv, previewContent]);
   const code = useMemo(() => compileScene(applied.scene, { rootClass }), [applied, rootClass]);
@@ -83,7 +89,7 @@ export function TemplateFiller({
     walk(applied.scene.root, (n) => {
       const ref = applied.refs[n.id];
       const slot = ref && fieldsByNode.get(ref.node);
-      if (slot && (slot.kind === "text" || (slot.kind === "link" && !n.children?.length && n.text != null))) ids.push(n.id);
+      if (slot && !slot.attr && (slot.kind === "text" || (slot.kind === "link" && !n.children?.length && n.text != null))) ids.push(n.id);
     });
     return ids;
   }, [applied, fieldsByNode]);
@@ -94,10 +100,12 @@ export function TemplateFiller({
       let id: string | undefined = outId;
       while (id) {
         const ref = applied.refs[id];
-        if (ref && fieldsByNode.has(ref.node)) {
-          setActive(ref.path);
+        const f = ref && fieldsByNode.get(ref.node);
+        if (ref && f) {
+          const path = pathFor(fieldKey(f), ref.path.split("@")[1]);
+          setActive(path);
           setTimeout(() => {
-            const el = document.getElementById(fieldDomId(ref.path));
+            const el = document.getElementById(fieldDomId(path));
             el?.scrollIntoView({ block: "center", behavior: "smooth" });
           }, 30);
           return;
@@ -112,7 +120,7 @@ export function TemplateFiller({
     (outId: string, text: string) => {
       const ref = applied.refs[outId];
       const slot = ref && fieldsByNode.get(ref.node);
-      if (!slot) return;
+      if (!slot || slot.attr) return;
       typing.current = true;
       const cur = contentRef.current;
       const clipped = slot.maxChars ? text.slice(0, slot.maxChars) : text;
@@ -138,7 +146,7 @@ export function TemplateFiller({
   const animations = ANIMATION_PRESETS.filter((p) => slots.animations.includes(p.id));
 
   const field = (f: FieldSlot, itemKey?: string) => {
-    const path = pathFor(f.node, itemKey);
+    const path = pathFor(fieldKey(f), itemKey);
     return (
       <FieldEditor
         key={path}
@@ -160,8 +168,8 @@ export function TemplateFiller({
       items={itemsFor(content, g, outerKey)}
       title={(it, i) => {
         const key = outerKey ? `${outerKey}.${it.key}` : it.key;
-        const firstText = slots.fields.find((f) => f.kind === "text" && membership.get(f.node)?.group === g && membership.get(f.node)?.item === it.src);
-        const v = firstText ? (content.values[pathFor(firstText.node, key)] ?? templateValue(scene, firstText)) : "";
+        const firstText = slots.fields.find((f) => f.kind === "text" && !f.attr && membership.get(f.node)?.group === g && membership.get(f.node)?.item === it.src);
+        const v = firstText ? (content.values[pathFor(fieldKey(firstText), key)] ?? templateValue(scene, firstText)) : "";
         return `${g.itemLabel} ${i + 1}${typeof v === "string" && v.trim() ? ` · ${v.trim().slice(0, 28)}` : ""}`;
       }}
       onItems={(items, copyFrom) => {

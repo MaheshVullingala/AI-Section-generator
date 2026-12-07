@@ -3,7 +3,7 @@ import { walk } from "../scene/compile";
 import type { Scene, SceneNode } from "../scene/types";
 import type { DesignSystem } from "../types";
 import { ANIMATION_PRESETS } from "./presets";
-import type { BackgroundOption, FieldSlot, GroupSlot, SlotKind, TemplateSlots } from "./types";
+import { fieldKey, type BackgroundOption, type FieldSlot, type GroupSlot, type SlotKind, type TemplateSlots } from "./types";
 
 const TEXT_LABEL: Record<string, string> = {
   h1: "Heading",
@@ -46,12 +46,34 @@ function maxCharsFor(text: string): number {
 }
 
 const isLeaf = (n: SceneNode) => !n.children?.length;
+const CONTROL_LABEL = /\b(prev|previous|next|back|forward|play|pause|stop|close|scroll)\b/i;
+/** A script control such as a previous/next arrow: a plain button with a direction or a control label. */
+const isControl = (n: SceneNode) =>
+  n.tag === "button" && !n.attrs?.href && (n.attrs?.["data-dir"] !== undefined || CONTROL_LABEL.test(n.attrs?.["aria-label"] ?? ""));
+
+const ATTR_OK = /^(data-[a-z0-9-]+|title|aria-label)$/;
+const ATTR_LABEL: Record<string, string> = { title: "Tooltip", "aria-label": "Screen reader label", "data-text": "Description", "data-role": "Category", "data-desc": "Description" };
+
+/** Human text kept in attributes (shown by a script on hover, or as a tooltip): words, not ids, numbers or links. */
+function attrFields(n: SceneNode): FieldSlot[] {
+  const out: FieldSlot[] = [];
+  for (const [k, v] of Object.entries(n.attrs ?? {})) {
+    if (!ATTR_OK.test(k) || k === "data-sg-id" || /^data-(count|tags|filter|target|panel|alt)$/.test(k)) continue;
+    const t = v.trim();
+    if (t.length < 3 || !/[a-z]{3}/i.test(t) || !/\s/.test(t) && t.length < 12 || /^(https?:|\/|#|\{|\[)/.test(t)) continue;
+    if (k === "aria-label" && n.children?.length) continue;
+    const name = ATTR_LABEL[k] ?? k.replace(/^data-/, "").replace(/-/g, " ").replace(/^\w/, (c) => c.toUpperCase());
+    out.push({ node: n.id, kind: "text", attr: k, label: name, maxChars: maxCharsFor(t), ...(t.length > 60 ? { multiline: true } : {}) });
+  }
+  return out;
+}
 
 /** Editable elements of a scene: text, images, icons and links. */
 function proposeFields(scene: Scene): FieldSlot[] {
   const fields: FieldSlot[] = [];
   walk(scene.root, (n) => {
     if (n.brand) return;
+    fields.push(...attrFields(n));
     if (n.tag === "img") return void fields.push({ node: n.id, kind: "image", label: labelFor(n, "image") });
     if (n.tag === "svg") {
       if (n.svg && n.svg.length < 6000) fields.push({ node: n.id, kind: "icon", label: labelFor(n, "icon") });
@@ -152,11 +174,13 @@ function proposeGroups(scene: Scene, fields: FieldSlot[]): GroupSlot[] {
     // Single elements only repeat as list items, links or buttons; pairs of spans are usually label + value.
     const sample = n.children[best[0]];
     if (isLeaf(sample) && !["li", "a", "button"].includes(sample.tag)) return;
+    // Previous/next, play/pause and similar script controls are not content.
+    if (best.some((i) => isControl(n.children![i]))) return;
     const first = n.children[best[0]];
     const itemLabel = first.name?.replace(/\s*\d+$/, "").slice(0, 40) || TEXT_LABEL[first.tag] || (first.tag === "a" || first.tag === "button" ? "Button" : "Item");
     groups.push({ id: `g-${n.id}`, label: n.name || `${itemLabel}s`, itemLabel, containers: [{ node: n.id, items: best }], ...limits(best.length, 1) });
   });
-  return pairByAria(scene, groups);
+  return pairDecorative(scene, pairByAria(scene, groups), hasContent);
 }
 
 /**
@@ -194,6 +218,57 @@ function pairByAria(scene: Scene, groups: GroupSlot[]): GroupSlot[] {
     } else out.push(a);
   }
   return out.filter((g) => !merged.has(g));
+}
+
+/**
+ * Decoration that mirrors a list, such as progress dots under a row of hexagons, has to
+ * grow with it or a script indexing both falls over. A nearby run of exactly as many
+ * look-alike, content-free siblings joins the group.
+ */
+function pairDecorative(scene: Scene, groups: GroupSlot[], hasContent: (n: SceneNode) => boolean): GroupSlot[] {
+  const parents = new Map<string, SceneNode>();
+  const byId = new Map<string, SceneNode>();
+  walk(scene.root, (n, p) => {
+    byId.set(n.id, n);
+    if (p) parents.set(n.id, p);
+  });
+  const used = new Set(groups.flatMap((g) => g.containers.map((c) => c.node)));
+  const ancestors = (id: string, depth: number) => {
+    const out: string[] = [];
+    let cur = parents.get(id);
+    while (cur && out.length < depth) {
+      out.push(cur.id);
+      cur = parents.get(cur.id);
+    }
+    return out;
+  };
+  const inside = (id: string, g: GroupSlot) =>
+    g.containers.some((c) => c.items.some((i) => {
+      const child = byId.get(c.node)?.children?.[i];
+      let hit = false;
+      if (child) walk(child, (d) => {
+        if (d.id === id) hit = true;
+      });
+      return hit;
+    }));
+  return groups.map((g) => {
+    const n = g.containers[0].items.length;
+    if (n < 2) return g;
+    const near = new Set(ancestors(g.containers[0].node, 2));
+    const extra: { node: string; items: number[] }[] = [];
+    walk(scene.root, (d) => {
+      if (used.has(d.id) || !d.children || d.children.length < n || inside(d.id, g)) return;
+      if (!ancestors(d.id, 2).some((a) => near.has(a))) return;
+      const bySig = new Map<string, number[]>();
+      d.children.forEach((c, i) => bySig.set(signature(c), [...(bySig.get(signature(c)) ?? []), i]));
+      const run = [...bySig.values()].find((idx) => idx.length === n && idx.every((i) => !hasContent(d.children![i])));
+      if (run) {
+        used.add(d.id);
+        extra.push({ node: d.id, items: run });
+      }
+    });
+    return extra.length ? { ...g, containers: [...g.containers, ...extra] } : g;
+  });
 }
 
 /** Background choices from the design system: its colours (not hover/focus states) and gradients. */
@@ -248,9 +323,11 @@ export function cleanSlots(input: unknown, scene: Scene): TemplateSlots {
     const r = f as Record<string, unknown>;
     const node = str(r.node, 120);
     const kind = KINDS.includes(r.kind as SlotKind) ? (r.kind as SlotKind) : null;
-    if (!kind || !byId.has(node) || seen.has(node)) continue;
-    seen.add(node);
-    const slot: FieldSlot = { node, kind, label: str(r.label) || "Field" };
+    const attr = typeof r.attr === "string" && ATTR_OK.test(r.attr) ? r.attr : undefined;
+    const key = fieldKey({ node, attr });
+    if (!kind || !byId.has(node) || seen.has(key) || (attr && kind !== "text")) continue;
+    seen.add(key);
+    const slot: FieldSlot = { node, kind, label: str(r.label) || "Field", ...(attr ? { attr } : {}) };
     if (r.maxChars != null) slot.maxChars = int(r.maxChars, 1, 5000, 200);
     if (r.multiline) slot.multiline = true;
     fields.push(slot);
@@ -304,7 +381,8 @@ export function sceneOutline(scene: Scene): string {
   walk(scene.root, (n, _p, depth) => {
     const bits = [n.tag, n.part ? `part=${n.part}` : "", n.behavior ? `behavior=${n.behavior.type}` : "", n.brand ? `brand=${n.brand.element}` : "", n.name ? `"${n.name}"` : ""];
     const text = n.text?.trim() ? ` · ${JSON.stringify(n.text.trim().slice(0, 60))}` : "";
-    lines.push(`${"  ".repeat(depth)}#${n.id} ${bits.filter(Boolean).join(" ")}${text}${n.children?.length ? ` [${n.children.length} children]` : ""}`);
+    const attrs = Object.entries(n.attrs ?? {}).filter(([k]) => ATTR_OK.test(k)).map(([k, v]) => ` ${k}=${JSON.stringify(v.slice(0, 40))}`).join("");
+    lines.push(`${"  ".repeat(depth)}#${n.id} ${bits.filter(Boolean).join(" ")}${attrs}${text}${n.children?.length ? ` [${n.children.length} children]` : ""}`);
   });
   return lines.join("\n");
 }

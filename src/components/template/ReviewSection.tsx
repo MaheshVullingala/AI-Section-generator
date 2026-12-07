@@ -7,9 +7,10 @@ import { findNode, findParent } from "@/lib/scene/ops";
 import type { Scene, SceneNode } from "@/lib/scene/types";
 import { store } from "@/lib/storage";
 import { authHeaders } from "@/lib/supabase";
+import { failed, runItemTests, testKey } from "@/lib/template/autotest";
 import { ANIMATION_PRESETS } from "@/lib/template/presets";
 import { backgroundOptions, cleanSlots } from "@/lib/template/propose";
-import { emptyContent, REVIEW_CHECKLIST, type FieldSlot, type FillContent, type GroupSlot, type SectionReview, type SlotKind, type TemplateSlots, type TemplateVersion } from "@/lib/template/types";
+import { emptyContent, fieldKey, REVIEW_CHECKLIST, type FieldSlot, type FillContent, type GroupSlot, type SectionReview, type SlotKind, type TemplateSlots, type TemplateVersion } from "@/lib/template/types";
 import { addComment, approve, requestChanges, reviewBadge } from "@/lib/template/workflow";
 import type { Project, Section } from "@/lib/types";
 import { useRole } from "../app/AuthGate";
@@ -45,6 +46,8 @@ export function ReviewSection({ sectionId }: { sectionId: string }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [testContent, setTestContent] = useState<FillContent>(emptyContent);
+  const [testing, setTesting] = useState<{ done: number; total: number } | null>(null);
+  const [acceptProblems, setAcceptProblems] = useState(false);
   const sectionRef = useRef<Section | null>(null);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -150,7 +153,11 @@ export function ReviewSection({ sectionId }: { sectionId: string }) {
   const setSlots = (s: TemplateSlots) => updateReview((r) => ({ ...r, slots: cleanSlots(s, scene) }));
   const badge = reviewBadge(section)!;
   const checklistDone = REVIEW_CHECKLIST.every((c) => review.checklist[c.id]);
-  const canApprove = checklistDone && (slots.fields.length > 0 || slots.groups.length > 0) && !!review.title.trim();
+  const key = testKey(version.id, slots);
+  const tests = review.tests?.key === key ? review.tests : undefined;
+  const problems = tests?.results.filter(failed) ?? [];
+  const testsOk = !!tests && (problems.length === 0 || acceptProblems);
+  const canApprove = checklistDone && testsOk && (slots.fields.length > 0 || slots.groups.length > 0) && !!review.title.trim();
   const versionNo = section.versions.findIndex((v) => v.id === version.id) + 1;
 
   const act = async (fn: () => Promise<void>) => {
@@ -264,6 +271,59 @@ export function ReviewSection({ sectionId }: { sectionId: string }) {
             <OptionsCard project={project} scene={scene} slots={slots} onSlots={setSlots} />
 
             <Card className="space-y-2 p-4">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="font-semibold text-slate-900">Item tests</h2>
+                <Button
+                  variant="ghost"
+                  className="px-2 py-1 text-[11px]"
+                  disabled={!!testing}
+                  onClick={async () => {
+                    setTesting({ done: 0, total: 1 });
+                    setAcceptProblems(false);
+                    const results = await runItemTests(testTv, testTv.breakpoints, `${section.id}-t`, (done, total) => setTesting({ done, total }));
+                    setTesting(null);
+                    updateReview((r) => ({ ...r, tests: { key, at: Date.now(), results } }));
+                  }}
+                >
+                  {testing ? <Spinner /> : null} {tests ? "Run again" : "Run tests"}
+                </Button>
+              </div>
+              <p className="text-xs text-slate-500">Renders the template with every repeatable group at its minimum and maximum, at each breakpoint, and checks for script errors and sideways scrolling.</p>
+              {testing ? (
+                <p className="text-sm text-slate-600">
+                  Testing… {testing.done} of {testing.total}
+                </p>
+              ) : !tests ? (
+                <p className="text-sm text-amber-700">{review.tests ? "The groups changed since the last run. Run the tests again." : "Not run yet. Needed before approving."}</p>
+              ) : problems.length === 0 ? (
+                <p className="text-sm text-emerald-700">All {tests.results.length} renders passed.</p>
+              ) : (
+                <div className="space-y-2">
+                  <p className="text-sm text-red-700">
+                    {problems.length} of {tests.results.length} renders had problems:
+                  </p>
+                  <ul className="max-h-48 space-y-1 overflow-auto text-xs text-slate-700">
+                    {problems.map((r, i) => (
+                      <li key={i} className="rounded bg-red-50 px-2 py-1">
+                        <span className="font-medium">{r.label}</span> · {r.breakpoint} {r.width}px
+                        {r.errors.map((e, j) => (
+                          <span key={j} className="block font-mono text-[11px] text-red-700">Script error: {e}</span>
+                        ))}
+                        {r.overflow > 0 && <span className="block text-amber-800">Scrolls sideways by {r.overflow}px</span>}
+                        {r.timedOut && <span className="block text-amber-800">Didn&apos;t finish loading</span>}
+                      </li>
+                    ))}
+                  </ul>
+                  <p className="text-xs text-slate-500">Lower the max (or raise the min) for the group that fails, or fix the design first. Use &ldquo;Test as a user&rdquo; to see it.</p>
+                  <label className="flex items-start gap-2 text-xs text-slate-700">
+                    <input type="checkbox" className="mt-0.5" checked={acceptProblems} onChange={(e) => setAcceptProblems(e.target.checked)} />
+                    I&apos;ve looked at these and want to approve anyway
+                  </label>
+                </div>
+              )}
+            </Card>
+
+            <Card className="space-y-2 p-4">
               <h2 className="font-semibold text-slate-900">Checklist</h2>
               {REVIEW_CHECKLIST.map((c) => (
                 <label key={c.id} className="flex items-start gap-2 text-sm text-slate-700">
@@ -289,7 +349,7 @@ export function ReviewSection({ sectionId }: { sectionId: string }) {
               <div className="flex flex-wrap gap-2">
                 <Button
                   disabled={busy || !canApprove}
-                  title={canApprove ? "" : "Tick every checklist item, name the template and keep at least one editable field"}
+                  title={canApprove ? "" : "Run the item tests, tick every checklist item, name the template and keep at least one editable field"}
                   onClick={() =>
                     act(async () => {
                       if (saveTimer.current) clearTimeout(saveTimer.current);
@@ -325,7 +385,7 @@ export function ReviewSection({ sectionId }: { sectionId: string }) {
                   Comment
                 </Button>
               </div>
-              {!checklistDone && <p className="text-xs text-slate-500">Tick every checklist item to approve.</p>}
+              {(!checklistDone || !testsOk) && <p className="text-xs text-slate-500">To approve, run the item tests and tick every checklist item.</p>}
             </Card>
           </aside>
         </div>
@@ -355,7 +415,7 @@ const KIND_LABEL: Record<SlotKind, string> = { text: "Text", image: "Image", ico
 function SelectionPanel({ scene, selected, slots, onSlots }: { scene: Scene; selected: string | null; slots: TemplateSlots; onSlots: (s: TemplateSlots) => void }) {
   const node = selected ? findNode(scene, selected) : null;
   if (!node) return <p className="text-xs text-slate-500">Click an element in the preview to see or change how users can edit it.</p>;
-  const field = slots.fields.find((f) => f.node === node.id);
+  const field = slots.fields.find((f) => f.node === node.id && !f.attr);
   const parent = findParent(scene, node.id);
   const inGroup = slots.groups.find((g) => g.containers.some((c) => c.node === parent?.id));
   const kinds: SlotKind[] = node.tag === "img" ? ["image"] : node.tag === "svg" ? ["icon"] : !node.children?.length ? ["text", "link"] : ["link"];
@@ -368,7 +428,7 @@ function SelectionPanel({ scene, selected, slots, onSlots }: { scene: Scene; sel
       {field ? (
         <>
           <span className="text-emerald-700">Editable as {KIND_LABEL[field.kind].toLowerCase()}</span>
-          <Button variant="ghost" className="px-2 py-1 text-[11px]" onClick={() => onSlots({ ...slots, fields: slots.fields.filter((f) => f.node !== node.id) })}>
+          <Button variant="ghost" className="px-2 py-1 text-[11px]" onClick={() => onSlots({ ...slots, fields: slots.fields.filter((f) => f !== field) })}>
             Lock it
           </Button>
         </>
@@ -413,7 +473,7 @@ function rowsByOrder(scene: Scene, fields: FieldSlot[]): FieldSlot[] {
 }
 
 function FieldsCard({ scene, slots, onSlots, selected, onSelect }: { scene: Scene; slots: TemplateSlots; onSlots: (s: TemplateSlots) => void; selected: string | null; onSelect: (id: string) => void }) {
-  const set = (node: string, patch: Partial<FieldSlot>) => onSlots({ ...slots, fields: slots.fields.map((f) => (f.node === node ? { ...f, ...patch } : f)) });
+  const set = (key: string, patch: Partial<FieldSlot>) => onSlots({ ...slots, fields: slots.fields.map((f) => (fieldKey(f) === key ? { ...f, ...patch } : f)) });
   const rows = rowsByOrder(scene, slots.fields);
   const ref = useRef<HTMLOListElement>(null);
   useEffect(() => {
@@ -427,13 +487,13 @@ function FieldsCard({ scene, slots, onSlots, selected, onSelect }: { scene: Scen
       <p className="text-xs text-slate-500">Everything else stays locked. Fields inside a repeatable item apply to every item.</p>
       <ol ref={ref} className="max-h-96 space-y-1.5 overflow-auto pr-1">
         {rows.map((f) => (
-          <li key={f.node} data-node={f.node} className={cx("rounded border p-2", selected === f.node ? "border-indigo-400 bg-indigo-50" : "border-slate-200")}>
+          <li key={fieldKey(f)} data-node={f.node} className={cx("rounded border p-2", selected === f.node ? "border-indigo-400 bg-indigo-50" : "border-slate-200")}>
             <div className="flex items-center gap-1.5">
               <button type="button" className="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] uppercase text-slate-600 hover:bg-indigo-100" title="Show in preview" onClick={() => onSelect(f.node)}>
-                {KIND_LABEL[f.kind]}
+                {f.attr ? "Hidden text" : KIND_LABEL[f.kind]}
               </button>
-              <Input aria-label="Field label" value={f.label} onChange={(e) => set(f.node, { label: e.target.value })} className="py-1 text-xs" />
-              <button type="button" aria-label={`Lock ${f.label}`} title="Lock (not editable)" className="shrink-0 px-1 text-slate-400 hover:text-red-600" onClick={() => onSlots({ ...slots, fields: slots.fields.filter((x) => x.node !== f.node) })}>
+              <Input aria-label="Field label" value={f.label} onChange={(e) => set(fieldKey(f), { label: e.target.value })} className="py-1 text-xs" />
+              <button type="button" aria-label={`Lock ${f.label}`} title="Lock (not editable)" className="shrink-0 px-1 text-slate-400 hover:text-red-600" onClick={() => onSlots({ ...slots, fields: slots.fields.filter((x) => fieldKey(x) !== fieldKey(f)) })}>
                 ✕
               </button>
             </div>
@@ -441,15 +501,15 @@ function FieldsCard({ scene, slots, onSlots, selected, onSelect }: { scene: Scen
               <div className="mt-1.5 flex items-center gap-3 pl-1 text-[11px] text-slate-600">
                 <label className="flex items-center gap-1">
                   Max
-                  <input type="number" min={1} max={5000} value={f.maxChars ?? ""} onChange={(e) => set(f.node, { maxChars: e.target.value ? Number(e.target.value) : undefined })} className="w-16 rounded border border-slate-300 px-1 py-0.5" />
+                  <input type="number" min={1} max={5000} value={f.maxChars ?? ""} onChange={(e) => set(fieldKey(f), { maxChars: e.target.value ? Number(e.target.value) : undefined })} className="w-16 rounded border border-slate-300 px-1 py-0.5" />
                   chars
                 </label>
                 {f.kind === "text" && (
                   <label className="flex items-center gap-1">
-                    <input type="checkbox" checked={!!f.multiline} onChange={(e) => set(f.node, { multiline: e.target.checked || undefined })} /> Paragraph
+                    <input type="checkbox" checked={!!f.multiline} onChange={(e) => set(fieldKey(f), { multiline: e.target.checked || undefined })} /> Paragraph
                   </label>
                 )}
-                <span className="truncate font-mono text-slate-400">#{f.node}</span>
+                <span className="truncate font-mono text-slate-400">#{f.node}{f.attr ? ` ${f.attr}` : ""}</span>
               </div>
             )}
           </li>

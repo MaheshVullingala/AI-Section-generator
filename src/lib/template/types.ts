@@ -17,7 +17,15 @@ export interface FieldSlot {
   maxChars?: number;
   /** Text that can run over several lines (paragraphs), shown as a textarea. */
   multiline?: boolean;
+  /**
+   * For text kept in an attribute rather than shown directly, e.g. data-text that a
+   * script shows on hover, or a title tooltip. The field edits that attribute.
+   */
+  attr?: string;
 }
+
+/** A field's content key: its node, plus the attribute for attribute fields. */
+export const fieldKey = (f: Pick<FieldSlot, "node" | "attr">) => (f.attr ? `${f.node}~${f.attr}` : f.node);
 
 /** A list of items in one container, e.g. the tab buttons in a tab list. Items are child indexes in the template's scene. */
 export interface GroupContainer {
@@ -145,6 +153,25 @@ export interface ReviewComment {
   kind: "submitted" | "comment" | "changes" | "approved";
 }
 
+export interface TestResult {
+  caseId: string;
+  label: string;
+  breakpoint: string;
+  width: number;
+  errors: string[];
+  /** Pixels the page scrolls sideways (0 when it fits). */
+  overflow: number;
+  /** True when the render never reported back. */
+  timedOut?: boolean;
+}
+
+export interface TestRun {
+  /** Which template setup the results belong to; a change to the groups makes them stale. */
+  key: string;
+  at: number;
+  results: TestResult[];
+}
+
 /** Review state, stored on the section that is being turned into a template. */
 export interface SectionReview {
   status: "in_review" | "changes_requested" | "approved";
@@ -158,6 +185,8 @@ export interface SectionReview {
   notes?: string[];
   claudeChecked?: boolean;
   checklist: Record<string, boolean>;
+  /** Automatic min/max item tests (see autotest.ts). */
+  tests?: TestRun;
   templateId?: string;
   comments: ReviewComment[];
   submittedBy: string;
