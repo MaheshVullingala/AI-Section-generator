@@ -2,7 +2,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { Logo } from "../ui";
-import { AccountMenu } from "./AuthGate";
+import { AccountMenu, useRole } from "./AuthGate";
 
 /** Static circuit traces behind the app. */
 export function Traces() {
@@ -18,13 +18,16 @@ export function Traces() {
   );
 }
 
+const navCls = "rounded px-3 py-1.5 font-mono text-xs uppercase tracking-wider text-slate-600 hover:bg-slate-100 hover:text-indigo-600";
+
 export function Shell({ children, crumbs, actions, wide }: { children: ReactNode; crumbs?: { label: string; href?: string }[]; actions?: ReactNode; wide?: boolean }) {
+  const { isAdmin } = useRole();
   return (
     <div className="relative flex min-h-screen flex-col">
       <Traces />
       <header className="sticky top-0 z-20 border-b border-slate-200 bg-slate-50/85 backdrop-blur">
         <div className={`mx-auto flex h-14 items-center gap-3 px-4 ${wide ? "" : "max-w-7xl"}`}>
-          <Link href="/" className="flex items-center gap-2.5 font-display text-[15px] font-bold uppercase tracking-wider text-slate-900 hover:text-indigo-600">
+          <Link href={isAdmin ? "/" : "/templates"} className="flex items-center gap-2.5 font-display text-[15px] font-bold uppercase tracking-wider text-slate-900 hover:text-indigo-600">
             <Logo />
             Forma
           </Link>
@@ -42,9 +45,23 @@ export function Shell({ children, crumbs, actions, wide }: { children: ReactNode
             </span>
           ))}
           <div className="ml-auto flex items-center gap-2">
-            <Link href="/brand" className="rounded px-3 py-1.5 font-mono text-xs uppercase tracking-wider text-slate-600 hover:bg-slate-100 hover:text-indigo-600">
-              Brand library
+            <Link href="/templates" className={navCls}>
+              Templates
             </Link>
+            {isAdmin ? (
+              <>
+                <Link href="/review" className={navCls}>
+                  Review
+                </Link>
+                <Link href="/brand" className={navCls}>
+                  Brand library
+                </Link>
+              </>
+            ) : (
+              <Link href="/templates?tab=mine" className={navCls}>
+                My sections
+              </Link>
+            )}
             {actions}
             <AccountMenu />
           </div>
@@ -75,4 +92,21 @@ export function timeAgo(ts: number): string {
   const h = Math.round(m / 60);
   if (h < 24) return `${h} h ago`;
   return new Date(ts).toLocaleDateString();
+}
+
+/** Pages only admins use (projects, Claude workspace, review). Users are sent to the templates. */
+export function AdminOnly({ children }: { children: ReactNode }) {
+  const { isAdmin } = useRole();
+  if (isAdmin) return <>{children}</>;
+  return (
+    <Shell>
+      <div className="max-w-lg space-y-3 rounded-md border border-slate-200 bg-white p-6">
+        <h1 className="text-lg font-semibold text-slate-900">This page is for admins</h1>
+        <p className="text-sm text-slate-600">Pick an approved template to start a section with your own content.</p>
+        <Link href="/templates" className="inline-block rounded bg-indigo-600 px-3.5 py-2 font-mono text-xs font-medium uppercase tracking-wider text-white hover:bg-indigo-500">
+          Browse templates
+        </Link>
+      </div>
+    </Shell>
+  );
 }

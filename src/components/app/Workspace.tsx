@@ -1,6 +1,7 @@
 "use client";
 import { authHeaders } from "@/lib/supabase";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { extractLinks, fileToDataUrl } from "@/lib/images";
 import { compileScene } from "@/lib/scene/compile";
@@ -17,6 +18,9 @@ import { makeVersion, SectionEditor } from "../editor/SectionEditor";
 import { Preview } from "../Preview";
 import { Button, Card, Waveform, cx } from "../ui";
 import { brandStartKey } from "./BrandLibrary";
+import { reviewBadge, submitForReview } from "@/lib/template/workflow";
+import { Badge } from "../template/ReviewSection";
+import { useRole } from "./AuthGate";
 import { Shell } from "./Shell";
 
 type VariantResult = { ok: true; variant: Variant } | { ok: false; direction: string; error: string };
@@ -230,6 +234,8 @@ function BrandPicker({ offered, initial, onAdd, onCancel }: { offered: typeof BR
 }
 
 export function Workspace({ sectionId }: { sectionId: string }) {
+  const router = useRouter();
+  const role = useRole();
   const [section, setSection] = useState<Section | null | undefined>(undefined);
   const [project, setProject] = useState<Project | null>(null);
   const [text, setText] = useState("");
@@ -458,7 +464,16 @@ export function Workspace({ sectionId }: { sectionId: string }) {
         { label: section.title },
       ]}
       actions={
-        project.kind === "project" ? (
+        <>
+        {hasDesign && <ReviewAction section={section} onSend={async (note) => {
+          try {
+            await persist(submitForReview(section, project, role.email || "admin", note));
+            router.push(`/review/${section.id}`);
+          } catch (e) {
+            alert(e instanceof Error ? e.message : String(e));
+          }
+        }} />}
+        {project.kind === "project" ? (
           <Link href={`/p/${project.id}/settings`} className="rounded px-3 py-1.5 font-mono text-xs uppercase tracking-wider text-slate-600 hover:bg-slate-100 hover:text-indigo-600">
             Design system
           </Link>
@@ -466,7 +481,8 @@ export function Workspace({ sectionId }: { sectionId: string }) {
           <Link href={`/p/${project.id}/settings`} className="rounded px-3 py-1.5 font-mono text-xs uppercase tracking-wider text-slate-600 hover:bg-slate-100 hover:text-indigo-600">
             Default design system
           </Link>
-        )
+        )}
+        </>
       }
     >
       <div className="grid min-h-[calc(100vh-3.5rem)] lg:grid-cols-[380px_1fr]">
@@ -701,5 +717,33 @@ export function Workspace({ sectionId }: { sectionId: string }) {
         </section>
       </div>
     </Shell>
+  );
+}
+
+/** Review status and the next review step for a section. */
+function ReviewAction({ section, onSend }: { section: Section; onSend: (note: string) => void }) {
+  const r = section.review;
+  const badge = reviewBadge(section);
+  const latest = section.versions[section.versions.length - 1];
+  const fresh = !r || r.versionId !== latest?.id || r.status === "changes_requested";
+  const label = !r ? "Send for review" : r.status === "changes_requested" ? "Send again for review" : r.versionId !== latest?.id ? (r.templateId ? "Send update for review" : "Send newest version for review") : "Open review";
+  return (
+    <span className="flex items-center gap-2">
+      {badge && <Badge {...badge} />}
+      {fresh ? (
+        <Button
+          className="py-1.5"
+          title={latest?.scene ? "An admin reviews it, chooses what users can edit, and publishes it as a template" : "Only editable designs can become templates"}
+          disabled={!latest?.scene}
+          onClick={() => onSend("")}
+        >
+          {label}
+        </Button>
+      ) : (
+        <Link href={`/review/${section.id}`} className="rounded px-3 py-1.5 font-mono text-xs uppercase tracking-wider text-indigo-600 hover:bg-slate-100">
+          {label}
+        </Link>
+      )}
+    </span>
   );
 }

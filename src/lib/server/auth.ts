@@ -2,9 +2,10 @@ import { createClient } from "@supabase/supabase-js";
 
 /**
  * When Supabase is configured, API routes only serve signed-in members (people whose
- * email matches section_gen.allowed_emails). Returns an error Response, or null if allowed.
+ * email matches section_gen.allowed_emails). Claude routes also need the admin role
+ * (section_gen.user_roles), since only admins design with Claude. Returns an error Response, or null if allowed.
  */
-export async function requireMember(request: Request): Promise<Response | null> {
+export async function requireMember(request: Request, opts: { admin?: boolean } = {}): Promise<Response | null> {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   // The anon key works too (older Supabase projects and content-intake use that name).
   const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
@@ -29,5 +30,9 @@ export async function requireMember(request: Request): Promise<Response | null> 
   if (error || !user.user) return Response.json({ error: "Your session has expired. Please sign in again." }, { status: 401 });
   const { data: member } = await client.schema("section_gen").rpc("is_member");
   if (member !== true) return Response.json({ error: "Your account doesn't have access to Forma." }, { status: 403 });
+  if (opts.admin) {
+    const { data: admin } = await client.schema("section_gen").rpc("is_admin");
+    if (admin !== true) return Response.json({ error: "Only admins can design with Claude. Pick an approved template instead." }, { status: 403 });
+  }
   return null;
 }

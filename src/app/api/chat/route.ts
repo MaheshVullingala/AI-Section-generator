@@ -57,7 +57,7 @@ function transcript(messages: ChatMessage[]): string {
  * is applied as a refinement to the current design.
  */
 export async function POST(request: Request) {
-  const denied = await requireMember(request);
+  const denied = await requireMember(request, { admin: true });
   if (denied) return denied;
   const body = (await request.json()) as ChatRequest;
   const { project, section, action = "auto", scene, focusNodeId, direction } = body;

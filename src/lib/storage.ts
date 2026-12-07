@@ -2,6 +2,7 @@
 import { sg, supabase } from "./supabase";
 import { compileScene } from "./scene/compile";
 import { emptyDesignSystem, uid } from "./tokens";
+import type { Fill, Template } from "./template/types";
 import type { Project, Section, SectionSpec } from "./types";
 
 /**
@@ -17,10 +18,21 @@ export interface Store {
   getSection(id: string): Promise<Section | null>;
   saveSection(s: Section): Promise<void>;
   deleteSection(id: string): Promise<void>;
+  /** Approved and retired templates (people who aren't admins only get approved ones). */
+  listTemplates(): Promise<Template[]>;
+  getTemplate(id: string): Promise<Template | null>;
+  saveTemplate(t: Template): Promise<void>;
+  /** Sections made from templates: your own, or everyone's for admins. */
+  listFills(): Promise<Fill[]>;
+  getFill(id: string): Promise<Fill | null>;
+  saveFill(f: Fill): Promise<void>;
+  deleteFill(id: string): Promise<void>;
 }
 
 const P_KEY = "sg.projects.v2";
 const S_KEY = "sg.sections.v2";
+const T_KEY = "sg.templates.v1";
+const F_KEY = "sg.fills.v1";
 
 function read<T>(key: string): T[] {
   try {
@@ -67,6 +79,27 @@ export const localStore: Store = {
   async deleteSection(id) {
     write(S_KEY, read<Section>(S_KEY).filter((x) => x.id !== id));
   },
+  async listTemplates() {
+    return read<Template>(T_KEY).sort(byUpdated);
+  },
+  async getTemplate(id) {
+    return read<Template>(T_KEY).find((t) => t.id === id) ?? null;
+  },
+  async saveTemplate(t) {
+    write(T_KEY, [{ ...t, updatedAt: Date.now() }, ...read<Template>(T_KEY).filter((x) => x.id !== t.id)]);
+  },
+  async listFills() {
+    return read<Fill>(F_KEY).sort(byUpdated);
+  },
+  async getFill(id) {
+    return read<Fill>(F_KEY).find((f) => f.id === id) ?? null;
+  },
+  async saveFill(f) {
+    write(F_KEY, [{ ...f, updatedAt: Date.now() }, ...read<Fill>(F_KEY).filter((x) => x.id !== f.id)]);
+  },
+  async deleteFill(id) {
+    write(F_KEY, read<Fill>(F_KEY).filter((x) => x.id !== id));
+  },
 };
 
 /** Rows hold the whole object as jsonb, plus a few columns for listing and filtering. */
@@ -105,6 +138,29 @@ export const supabaseStore: Store = {
   },
   async deleteSection(id) {
     check(await sg().from("sections").delete().eq("id", id));
+  },
+  async listTemplates() {
+    return check(await sg().from("templates").select("data").order("updated_at", { ascending: false }))!.map((r: Row<Template>) => r.data);
+  },
+  async getTemplate(id) {
+    return (check(await sg().from("templates").select("data").eq("id", id).maybeSingle()) as Row<Template> | null)?.data ?? null;
+  },
+  async saveTemplate(t) {
+    const data = { ...t, updatedAt: Date.now() };
+    check(await sg().from("templates").upsert({ id: t.id, title: t.title, status: t.status, project_id: t.projectId, data }));
+  },
+  async listFills() {
+    return check(await sg().from("fills").select("data").order("updated_at", { ascending: false }))!.map((r: Row<Fill>) => r.data);
+  },
+  async getFill(id) {
+    return (check(await sg().from("fills").select("data").eq("id", id).maybeSingle()) as Row<Fill> | null)?.data ?? null;
+  },
+  async saveFill(f) {
+    const data = { ...f, updatedAt: Date.now() };
+    check(await sg().from("fills").upsert({ id: f.id, template_id: f.templateId, title: f.title, data }));
+  },
+  async deleteFill(id) {
+    check(await sg().from("fills").delete().eq("id", id));
   },
 };
 
