@@ -10,12 +10,15 @@ export function SectionActions({
   onRenamed,
   onDuplicated,
   onDeleted,
+  onMoved,
   title,
 }: {
   section: Section;
   onRenamed: (s: Section) => void;
   onDuplicated: (copy: Section) => void;
   onDeleted: (id: string) => void;
+  /** Moves it between the Sections and Full page designs folders. */
+  onMoved?: (s: Section) => void;
   /** How the title shows when it isn't being renamed. */
   title: React.ReactNode;
 }) {
@@ -75,7 +78,7 @@ export function SectionActions({
       ) : (
         title
       )}
-      <div className="flex gap-1">
+      <div className="flex flex-wrap gap-1 whitespace-nowrap">
         {!renaming && (
           <Button variant="ghost" className="px-2 py-1 text-[11px]" disabled={busy} onClick={() => setRenaming(true)}>
             Rename
@@ -95,6 +98,23 @@ export function SectionActions({
         >
           Duplicate
         </Button>
+        {onMoved && (
+          <Button
+            variant="ghost"
+            className="px-2 py-1 text-[11px]"
+            disabled={busy}
+            onClick={() =>
+              run(async () => {
+                const page = section.kind ? section.kind === "page" : (section as { folder?: string }).folder === "full-page";
+                const next: Section = { ...section, kind: page ? "section" : "page" };
+                await store.saveSection(next);
+                onMoved({ ...next, updatedAt: Date.now() });
+              })
+            }
+          >
+            {(section.kind ? section.kind === "page" : (section as { folder?: string }).folder === "full-page") ? "Move to Sections" : "Move to Full pages"}
+          </Button>
+        )}
         <Button
           variant="danger"
           className="ml-auto px-2 py-1 text-[11px]"

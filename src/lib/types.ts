@@ -153,6 +153,8 @@ export interface ChatMessage {
 /** A section inside a project: its chat, the latest 3 options, and the chosen design's versions. */
 export interface Section extends SavedSection {
   projectId: string;
+  /** Which folder it shows in: a single section (default) or a full page design. */
+  kind?: "section" | "page";
   messages: ChatMessage[];
   variants: Variant[];
   /** The brief Claude assembled from the chat, once it had enough to design. */
