@@ -16,6 +16,7 @@ import { BrandThumb } from "../BrandThumb";
 import { makeVersion, SectionEditor } from "../editor/SectionEditor";
 import { Preview } from "../Preview";
 import { Button, Card, Waveform, cx } from "../ui";
+import { brandStartKey } from "./BrandLibrary";
 import { Shell } from "./Shell";
 
 type VariantResult = { ok: true; variant: Variant } | { ok: false; direction: string; error: string };
@@ -256,6 +257,14 @@ export function Workspace({ sectionId }: { sectionId: string }) {
       sectionRef.current = s;
       setSection(s);
       setProject(p);
+      // A brand pick handed over from the Brand library starts in the composer.
+      try {
+        const start = JSON.parse(sessionStorage.getItem(brandStartKey(sectionId)) || "null");
+        if (Array.isArray(start) && start.length) setBrand(start);
+        sessionStorage.removeItem(brandStartKey(sectionId));
+      } catch {
+        /* no pick */
+      }
     })();
     return () => {
       live = false;

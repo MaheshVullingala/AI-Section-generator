@@ -42,6 +42,9 @@ export function Shell({ children, crumbs, actions, wide }: { children: ReactNode
             </span>
           ))}
           <div className="ml-auto flex items-center gap-2">
+            <Link href="/brand" className="rounded px-3 py-1.5 font-mono text-xs uppercase tracking-wider text-slate-600 hover:bg-slate-100 hover:text-indigo-600">
+              Brand library
+            </Link>
             {actions}
             <AccountMenu />
           </div>
