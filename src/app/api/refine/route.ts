@@ -8,7 +8,7 @@ export const maxDuration = 300;
 
 /** Applies one change request to the current design, optionally scoped to one element. */
 export async function POST(request: Request) {
-  const denied = await requireMember(request);
+  const denied = await requireMember(request, { admin: true });
   if (denied) return denied;
   const { designSystem, spec, rootClass, scene, instruction, focusNodeId } = (await request.json()) as {
     designSystem: DesignSystem;

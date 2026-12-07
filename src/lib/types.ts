@@ -1,4 +1,5 @@
 import type { Scene } from "./scene/types";
+import type { SectionReview } from "./template/types";
 
 export interface Breakpoint {
   name: string;
@@ -159,4 +160,6 @@ export interface Section extends SavedSection {
   variants: Variant[];
   /** The brief Claude assembled from the chat, once it had enough to design. */
   brief?: Record<string, unknown>;
+  /** Review and approval, when the section is being (or has been) made into a template. */
+  review?: SectionReview;
 }

@@ -7,10 +7,16 @@ import { blankProject, newProject, newSection, store } from "@/lib/storage";
 import type { Project, Section } from "@/lib/types";
 import { Button, Card, Field, Input, Select, Textarea, Waveform } from "../ui";
 import { SectionActions } from "./SectionActions";
+import { useRole } from "./AuthGate";
 import { Shell, Swatches, timeAgo } from "./Shell";
 
 export function Home() {
   const router = useRouter();
+  const { isAdmin } = useRole();
+  useEffect(() => {
+    // Users work from the template gallery; projects and Claude are for admins.
+    if (!isAdmin) router.replace("/templates");
+  }, [isAdmin, router]);
   const [projects, setProjects] = useState<Project[] | null>(null);
   const [sections, setSections] = useState<Section[]>([]);
   const [creating, setCreating] = useState(false);
@@ -18,6 +24,7 @@ export function Home() {
   const [error, setError] = useState("");
 
   useEffect(() => {
+    if (!isAdmin) return;
     let live = true;
     Promise.all([store.listProjects(), store.listSections()])
       .then(([p, s]) => {
@@ -29,7 +36,9 @@ export function Home() {
     return () => {
       live = false;
     };
-  }, []);
+  }, [isAdmin]);
+
+  if (!isAdmin) return null;
 
   const createProject = async () => {
     const p = { ...newProject(draft.name.trim() || "Untitled project"), businessType: draft.businessType, businessDescription: draft.businessDescription };
