@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { newSection, store } from "@/lib/storage";
 import type { Project, Section } from "@/lib/types";
@@ -9,8 +9,18 @@ import { Button, Card } from "../ui";
 import { SectionActions } from "./SectionActions";
 import { Shell, Swatches, timeAgo } from "./Shell";
 
+type Folder = "sections" | "pages";
+const FOLDERS: { id: Folder; label: string; empty: string }[] = [
+  { id: "sections", label: "Sections", empty: "No sections yet. Start one and describe what you need in the chat." },
+  { id: "pages", label: "Full page designs", empty: "No full page designs yet. Move a design here from Sections, or import one." },
+];
+/** kind wins; rows imported with the older `folder: "full-page"` tag also count as pages. */
+const isPage = (s: Section) => (s.kind ? s.kind === "page" : (s as { folder?: string }).folder === "full-page");
+const inFolder = (s: Section, f: Folder) => (isPage(s) ? "pages" : "sections") === f;
+
 export function ProjectView({ projectId }: { projectId: string }) {
   const router = useRouter();
+  const folder: Folder = useSearchParams().get("folder") === "pages" ? "pages" : "sections";
   const [project, setProject] = useState<Project | null | undefined>(undefined);
   const [sections, setSections] = useState<Section[]>([]);
 
@@ -40,6 +50,8 @@ export function ProjectView({ projectId }: { projectId: string }) {
     router.push(`/s/${s.id}`);
   };
 
+  const shown = sections.filter((s) => inFolder(s, folder));
+
   return (
     <Shell
       crumbs={[{ label: project.name }]}
@@ -62,14 +74,32 @@ export function ProjectView({ projectId }: { projectId: string }) {
         <Swatches colors={project.designSystem.colors} max={8} />
       </div>
 
-      {sections.length === 0 ? (
+      <nav className="mb-5 flex gap-1 border-b border-slate-200" aria-label="Folders">
+        {FOLDERS.map((f) => {
+          const on = folder === f.id;
+          return (
+            <Link
+              key={f.id}
+              href={f.id === "sections" ? `/p/${project.id}` : `/p/${project.id}?folder=pages`}
+              aria-current={on ? "page" : undefined}
+              className={`-mb-px flex items-center gap-2 border-b-2 px-4 py-2.5 text-sm font-medium ${on ? "border-indigo-600 text-slate-900" : "border-transparent text-slate-600 hover:text-slate-900"}`}
+            >
+              <span aria-hidden>{on ? "▾" : "▸"}</span>
+              {f.label}
+              <span className="sg-label">{sections.filter((s) => inFolder(s, f.id)).length}</span>
+            </Link>
+          );
+        })}
+      </nav>
+
+      {shown.length === 0 ? (
         <Card className="flex flex-col items-start gap-3">
-          <p className="text-slate-700">No sections yet. Start one and describe what you need in the chat.</p>
-          <Button onClick={create}>Create a section</Button>
+          <p className="text-slate-700">{FOLDERS.find((f) => f.id === folder)?.empty}</p>
+          {folder === "sections" && <Button onClick={create}>Create a section</Button>}
         </Card>
       ) : (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {sections.map((s) => {
+          {shown.map((s) => {
             const v = s.versions[s.versions.length - 1];
             return (
               <div key={s.id} className="sg-lock group flex flex-col rounded-md border border-slate-200 bg-white transition hover:border-slate-300">
@@ -99,6 +129,7 @@ export function ProjectView({ projectId }: { projectId: string }) {
                     onRenamed={(n) => setSections((all) => all.map((x) => (x.id === n.id ? n : x)))}
                     onDuplicated={(c) => setSections((all) => [c, ...all])}
                     onDeleted={(id) => setSections((all) => all.filter((x) => x.id !== id))}
+                    onMoved={(n) => setSections((all) => all.map((x) => (x.id === n.id ? n : x)))}
                   />
                 </div>
               </div>
