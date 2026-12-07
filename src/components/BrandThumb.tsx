@@ -6,7 +6,19 @@ import type { BrandRef } from "@/lib/scene/types";
 const SCRIPTED = new Set(["hex-chain", "hex-light", "hex-rise", "arrow-repel"]);
 
 /** A small live preview of a brand element playing one motion. Hover or focus replays it. */
-export function BrandThumb({ element, motion, colors, className }: { element: string; motion: string; colors?: BrandRef["colors"]; className?: string }) {
+export function BrandThumb({
+  element,
+  motion,
+  colors,
+  className,
+  background = "#fff",
+}: {
+  element: string;
+  motion: string;
+  colors?: BrandRef["colors"];
+  className?: string;
+  background?: string;
+}) {
   const rootClass = `bt-${useId().replace(/[^a-zA-Z0-9]/g, "")}`;
   const code = useMemo(
     () => compileScene({ version: 1, root: { id: "r", tag: "section", children: [{ id: "b", tag: "div", brand: { element, motion, colors } }] } }, { rootClass }),
@@ -49,7 +61,7 @@ export function BrandThumb({ element, motion, colors, className }: { element: st
   }, [code]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
-    <div ref={ref} className={className} style={{ background: "#fff", padding: 4, overflow: "hidden" }} onMouseEnter={play} onFocus={play}>
+    <div ref={ref} className={className} style={{ background, padding: 4, overflow: "hidden" }} onMouseEnter={play} onFocus={play}>
       <style>{`${code.css}\n${fit}`}</style>
       <div className="h-full" dangerouslySetInnerHTML={{ __html: code.html }} />
     </div>

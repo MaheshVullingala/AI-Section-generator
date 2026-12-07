@@ -16,6 +16,7 @@ import { BrandThumb } from "../BrandThumb";
 import { makeVersion, SectionEditor } from "../editor/SectionEditor";
 import { Preview } from "../Preview";
 import { Button, Card, Waveform, cx } from "../ui";
+import { brandStartKey } from "./BrandLibrary";
 import { Shell } from "./Shell";
 
 type VariantResult = { ok: true; variant: Variant } | { ok: false; direction: string; error: string };
@@ -56,6 +57,7 @@ function slimSection(s: Section): Section {
     ...s,
     versions: [],
     variants: [],
+    draft: undefined,
     messages: s.messages.map((m) => (m.images ? { ...m, images: m.images.map((img) => (keep.has(img) ? img : { ...img, dataUrl: "" })) } : m)),
   };
 }
@@ -241,6 +243,9 @@ export function Workspace({ sectionId }: { sectionId: string }) {
   const [selected, setSelected] = useState<{ id: string; name: string } | null>(null);
   const workingScene = useRef<Scene | undefined>(undefined);
   const listRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  /** The newest copy of the section, set whenever it is loaded or saved. */
+  const sectionRef = useRef<Section | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -249,8 +254,17 @@ export function Workspace({ sectionId }: { sectionId: string }) {
       const s = await store.getSection(sectionId);
       const p = s ? await store.getProject(s.projectId) : null;
       if (!live) return;
+      sectionRef.current = s;
       setSection(s);
       setProject(p);
+      // A brand pick handed over from the Brand library starts in the composer.
+      try {
+        const start = JSON.parse(sessionStorage.getItem(brandStartKey(sectionId)) || "null");
+        if (Array.isArray(start) && start.length) setBrand(start);
+        sessionStorage.removeItem(brandStartKey(sectionId));
+      } catch {
+        /* no pick */
+      }
     })();
     return () => {
       live = false;
@@ -262,6 +276,7 @@ export function Workspace({ sectionId }: { sectionId: string }) {
   }, [section?.messages.length, busy]);
 
   const persist = useCallback(async (s: Section) => {
+    sectionRef.current = s;
     setSection(s);
     try {
       await store.saveSection(s);
@@ -269,6 +284,16 @@ export function Workspace({ sectionId }: { sectionId: string }) {
       alert(e instanceof Error ? e.message : String(e));
     }
   }, []);
+
+  /** Stores the editor's draft on the newest copy of the section, so it never overwrites a newer version. */
+  const onDraftChange = useCallback(
+    (draft: Section["draft"]) => {
+      const cur = sectionRef.current;
+      if (cur) persist({ ...cur, draft });
+    },
+    [persist],
+  );
+  const askInChat = useCallback(() => inputRef.current?.focus(), []);
 
   const onWorkingSceneChange = useCallback((s: Scene | undefined) => {
     workingScene.current = s;
@@ -383,6 +408,7 @@ export function Workspace({ sectionId }: { sectionId: string }) {
         await persist({
           ...next,
           versions: [...next.versions, v],
+          draft: undefined,
           messages: [...next.messages, msg("assistant", `${data.message}\nSaved as v${next.versions.length + 1}.`, { kind: "refined" })],
         });
       }
@@ -399,6 +425,7 @@ export function Workspace({ sectionId }: { sectionId: string }) {
     await persist({
       ...section,
       versions: [...section.versions, version],
+      draft: undefined,
       messages: [
         ...section.messages,
         msg("assistant", `Opened “${v.name}” in the editor. Tell me what to change, or click any element in the preview to edit it directly. If an element is selected, my changes apply to just that element.`, { kind: "text" }),
@@ -561,6 +588,7 @@ export function Workspace({ sectionId }: { sectionId: string }) {
               </div>
             )}
             <textarea
+              ref={inputRef}
               value={text}
               onChange={(e) => setText(e.target.value)}
               onKeyDown={(e) => {
@@ -666,6 +694,8 @@ export function Workspace({ sectionId }: { sectionId: string }) {
               hideRefinePanel
               onWorkingSceneChange={onWorkingSceneChange}
               onSelectionChange={onSelectionChange}
+              onDraftChange={onDraftChange}
+              onAskInChat={askInChat}
             />
           )}
         </section>

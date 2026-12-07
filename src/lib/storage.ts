@@ -1,5 +1,6 @@
 "use client";
 import { sg, supabase } from "./supabase";
+import { compileScene } from "./scene/compile";
 import { emptyDesignSystem, uid } from "./tokens";
 import type { Project, Section, SectionSpec } from "./types";
 
@@ -150,6 +151,19 @@ export function newSection(project: Project, title = "Untitled section"): Sectio
     versions: [],
     messages: [],
     variants: [],
+    updatedAt: Date.now(),
+  };
+}
+
+/** A copy of a section under a new id. Its code is rebuilt for the new root class. */
+export function duplicateSection(s: Section): Section {
+  const id = uid("sg").replace("_", "-");
+  const swap = (t: string) => t.split(s.id).join(id);
+  return {
+    ...structuredClone(s),
+    id,
+    title: `${s.title} (copy)`,
+    versions: s.versions.map((v) => (v.scene ? { ...v, ...compileScene(v.scene, { rootClass: id }) } : { ...v, html: swap(v.html), css: swap(v.css), js: swap(v.js) })),
     updatedAt: Date.now(),
   };
 }

@@ -97,6 +97,8 @@ export interface SavedSection {
   designSystemId: string;
   spec: SectionSpec;
   versions: SectionVersion[];
+  /** Hand edits not yet saved as a version, kept so they survive leaving the page. */
+  draft?: { baseVersionId: string; scene: Scene };
   updatedAt: number;
 }
 
