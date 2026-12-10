@@ -102,7 +102,7 @@ function KeyValues({
 function Section({ title, children, defaultOpen = true }: { title: string; children: React.ReactNode; defaultOpen?: boolean }) {
   return (
     <details open={defaultOpen} className="border-t border-slate-200 pt-3">
-      <summary className="mb-2 cursor-pointer text-xs font-semibold uppercase tracking-wide text-slate-500">{title}</summary>
+      <summary className="mb-2 cursor-pointer text-xs font-semibold text-slate-500">{title}</summary>
       <div className="space-y-3">{children}</div>
     </details>
   );

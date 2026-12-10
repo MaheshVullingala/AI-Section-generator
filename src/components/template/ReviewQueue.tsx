@@ -41,7 +41,7 @@ export function ReviewQueue() {
           <p className="text-slate-700">Nothing to review yet. Open a section you designed with Claude and click Send for review.</p>
         </Card>
       ) : (
-        <ul className="divide-y divide-slate-200 rounded-md border border-slate-200 bg-white">
+        <ul className="divide-y divide-slate-200 rounded-2xl border border-slate-200 bg-white">
           {reviewed.map((s) => {
             const r = s.review!;
             const badge = reviewBadge(s)!;
@@ -60,7 +60,7 @@ export function ReviewQueue() {
                   {last && <p className="mt-1 truncate text-xs text-slate-500">{last.by}: {last.text}</p>}
                 </div>
                 <Badge {...badge} />
-                <Link href={`/review/${s.id}`} className="rounded bg-indigo-600 px-3 py-1.5 font-mono text-[11px] font-medium uppercase tracking-wider text-white hover:bg-indigo-500">
+                <Link href={`/review/${s.id}`} className="rounded-lg bg-[var(--f-ink)] px-3 py-1.5 text-sm font-semibold text-[var(--f-on-ink)] hover:opacity-90">
                   {r.status === "in_review" ? "Review" : "Open"}
                 </Link>
               </li>

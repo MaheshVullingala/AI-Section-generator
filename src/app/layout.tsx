@@ -1,12 +1,12 @@
 import type { Metadata } from "next";
-import { Chakra_Petch, IBM_Plex_Mono, IBM_Plex_Sans } from "next/font/google";
+import { IBM_Plex_Mono, Inter, Manrope } from "next/font/google";
 import { AuthGate } from "@/components/app/AuthGate";
+import { THEME_SCRIPT } from "@/lib/theme";
 import "./globals.css";
 
-const plexSans = IBM_Plex_Sans({
-  variable: "--font-plex-sans",
+const inter = Inter({
+  variable: "--font-inter",
   subsets: ["latin"],
-  weight: ["400", "500", "600"],
 });
 
 const plexMono = IBM_Plex_Mono({
@@ -15,10 +15,10 @@ const plexMono = IBM_Plex_Mono({
   weight: ["400", "500"],
 });
 
-const chakra = Chakra_Petch({
-  variable: "--font-chakra",
+const manrope = Manrope({
+  variable: "--font-manrope",
   subsets: ["latin"],
-  weight: ["500", "600", "700"],
+  weight: ["500", "600", "700", "800"],
 });
 
 export const metadata: Metadata = {
@@ -30,8 +30,14 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html
       lang="en"
-      className={`${plexSans.variable} ${plexMono.variable} ${chakra.variable} h-full antialiased`}
+      className={`${inter.variable} ${plexMono.variable} ${manrope.variable} h-full antialiased`}
+      data-palette="cool"
+      data-mode="light"
+      suppressHydrationWarning
     >
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
+      </head>
       <body className="min-h-full flex flex-col">
         <AuthGate>{children}</AuthGate>
       </body>

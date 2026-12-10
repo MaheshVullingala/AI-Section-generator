@@ -76,7 +76,7 @@ function Frame({
   const scale = Math.min(1, maxWidth / width);
   const h = maxHeight ? Math.min(height, maxHeight) : height;
   return (
-    <div style={{ width: width * scale, height: h * scale }} className="sg-canvas relative overflow-hidden rounded border border-slate-200">
+    <div style={{ width: width * scale, height: h * scale }} className="sg-canvas relative overflow-hidden rounded-lg shadow-[var(--f-shadow-lg)]">
       <iframe
         ref={ref}
         name={name}
@@ -135,8 +135,9 @@ export function Preview({
 
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="f-panel flex flex-wrap items-center gap-2 px-3 py-2">
         {toolbarExtra}
+        <div className="inline-flex flex-wrap rounded-lg bg-slate-100 p-0.5" role="group" aria-label="Breakpoint">
         {bps.map((b) => (
           <button
             key={b.name + b.width}
@@ -145,8 +146,8 @@ export function Preview({
               setWidth(b.width);
             }}
             className={cx(
-              "rounded-md border px-3 py-1.5 text-sm",
-              mode === "single" && width === b.width ? "border-indigo-600 bg-indigo-50 text-indigo-700" : "border-slate-300 bg-white text-slate-700",
+              "rounded-md px-3 py-1 text-sm font-medium",
+              mode === "single" && width === b.width ? "bg-white text-slate-900 shadow-sm" : "text-slate-600 hover:text-slate-900",
             )}
           >
             {b.name} <span className="text-slate-500">{b.width}</span>
@@ -155,21 +156,22 @@ export function Preview({
         <button
           onClick={() => setMode("all")}
           className={cx(
-            "rounded-md border px-3 py-1.5 text-sm",
-            mode === "all" ? "border-indigo-600 bg-indigo-50 text-indigo-700" : "border-slate-300 bg-white text-slate-700",
+            "rounded-md px-3 py-1 text-sm font-medium",
+            mode === "all" ? "bg-white text-slate-900 shadow-sm" : "text-slate-600 hover:text-slate-900",
           )}
         >
           All side by side
         </button>
+        </div>
         {mode === "single" && (
           <label className="ml-auto flex items-center gap-2 text-sm text-slate-600">
             Custom
-            <input type="range" min={320} max={1920} value={width} onChange={(e) => setWidth(Number(e.target.value))} />
+            <input type="range" min={320} max={1920} value={width} onChange={(e) => setWidth(Number(e.target.value))} className="accent-indigo-600" />
             <span className="w-16 tabular-nums">{width}px</span>
           </label>
         )}
       </div>
-      <div ref={wrapRef} className="w-full overflow-x-auto rounded-xl bg-slate-100 p-3">
+      <div ref={wrapRef} className="w-full overflow-x-auto rounded-2xl p-3">
         {mode === "single" ? (
           <div className="flex justify-center">
             <Frame srcDoc={srcDoc} width={width} maxWidth={avail - 24} editor={editor} onScriptError={onScriptError} />

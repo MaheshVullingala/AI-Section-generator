@@ -16,8 +16,9 @@ import { brandMotion, motionsFor } from "@/lib/brand/motions";
 import { BrandThumb } from "../BrandThumb";
 import { makeVersion, SectionEditor } from "../editor/SectionEditor";
 import { Preview } from "../Preview";
-import { Button, Card, Waveform, cx } from "../ui";
+import { Button, Card, Cube, Waveform, cx } from "../ui";
 import { brandStartKey } from "./BrandLibrary";
+import { promptStartKey } from "./Home";
 import { reviewBadge, submitForReview } from "@/lib/template/workflow";
 import { Badge } from "../template/ReviewSection";
 import { useRole } from "./AuthGate";
@@ -115,12 +116,12 @@ function ChatBubble({ m, onPickQuestion }: { m: ChatMessage; onPickQuestion?: (q
     <div className={cx("flex", mine ? "justify-end" : "justify-start")}>
       <div
         className={cx(
-          "max-w-[92%] space-y-2 rounded-sm border-l-2 px-3.5 py-2.5 text-sm leading-relaxed",
-          mine ? "border-amber-700 bg-slate-100 text-slate-900" : m.kind === "error" ? "border-red-600 bg-red-50 text-red-800" : "border-indigo-600 bg-white text-slate-800",
+          "max-w-[92%] space-y-2 rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed",
+          mine ? "rounded-br-md bg-[var(--f-ink)] text-[var(--f-on-ink)]" : m.kind === "error" ? "rounded-bl-md bg-red-50 text-red-800" : "rounded-bl-md bg-slate-100 text-slate-900",
         )}
       >
-        <p className="sg-label">{mine ? "You" : m.kind === "error" ? "Error" : "Claude"}</p>
-        {m.focusNodeId && <p className="sg-label text-amber-700">About the selected element</p>}
+        {m.kind === "error" && <p className="text-xs font-semibold">Something went wrong</p>}
+        {m.focusNodeId && <p className={cx("text-xs font-medium", mine ? "opacity-75" : "text-slate-500")}>About the selected element</p>}
         {lines.map((l, i) =>
           l.startsWith("• ") && onPickQuestion ? (
             <p key={i} className="pl-1">
@@ -141,7 +142,7 @@ function ChatBubble({ m, onPickQuestion }: { m: ChatMessage; onPickQuestion?: (q
         {!!m.brand?.length && (
           <ul className="flex flex-wrap gap-1.5">
             {m.brand.map((b) => (
-              <li key={b.element} className="rounded-sm bg-indigo-50 px-2 py-0.5 font-mono text-[11px] text-indigo-800">
+              <li key={b.element} className="rounded-full bg-indigo-50 px-2 py-0.5 text-[11px] font-medium text-indigo-800">
                 ◇ {brandElement(b.element)?.name ?? b.element} · {brandMotion(b.motion)?.label ?? "Claude chooses"}
               </li>
             ))}
@@ -165,8 +166,8 @@ function VariantCard({ variant: v, project, section, onChoose, disabled }: { var
   return (
     <Card lock className="flex flex-col gap-3 p-4">
       <div>
-        <p className="sg-label text-indigo-600">{v.direction}</p>
-        <h2 className="font-semibold text-slate-900">{v.name}</h2>
+        <p className="text-xs font-semibold text-indigo-600">{v.direction}</p>
+        <h2 className="font-display text-lg font-bold text-slate-900">{v.name}</h2>
       </div>
       <Preview code={v} designSystem={project.designSystem} rootClass={v.id} breakpoints={section.spec.breakpoints} compact />
       <p className="text-sm text-slate-600">{v.rationale}</p>
@@ -253,6 +254,8 @@ export function Workspace({ sectionId }: { sectionId: string }) {
   /** The newest copy of the section, set whenever it is loaded or saved. */
   const sectionRef = useRef<Section | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  /** A brief typed on Home, sent once the section has loaded. */
+  const [autoBrief, setAutoBrief] = useState<string | null>(null);
 
   useEffect(() => {
     let live = true;
@@ -270,6 +273,15 @@ export function Workspace({ sectionId }: { sectionId: string }) {
         sessionStorage.removeItem(brandStartKey(sectionId));
       } catch {
         /* no pick */
+      }
+      try {
+        const brief = sessionStorage.getItem(promptStartKey(sectionId));
+        sessionStorage.removeItem(promptStartKey(sectionId));
+        if (brief && s && !s.messages.length) {
+          setAutoBrief(brief);
+        }
+      } catch {
+        /* no brief */
       }
     })();
     return () => {
@@ -474,20 +486,33 @@ export function Workspace({ sectionId }: { sectionId: string }) {
           }
         }} />}
         {project.kind === "project" ? (
-          <Link href={`/p/${project.id}/settings`} className="rounded px-3 py-1.5 font-mono text-xs uppercase tracking-wider text-slate-600 hover:bg-slate-100 hover:text-indigo-600">
+          <Link href={`/p/${project.id}/settings`} className="rounded-full px-3 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-100 hover:text-indigo-600">
             Design system
           </Link>
         ) : (
-          <Link href={`/p/${project.id}/settings`} className="rounded px-3 py-1.5 font-mono text-xs uppercase tracking-wider text-slate-600 hover:bg-slate-100 hover:text-indigo-600">
+          <Link href={`/p/${project.id}/settings`} className="rounded-full px-3 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-100 hover:text-indigo-600">
             Default design system
           </Link>
         )}
         </>
       }
     >
-      <div className="grid min-h-[calc(100vh-3.5rem)] lg:grid-cols-[380px_1fr]">
+      {autoBrief && !busy && (
+        <RunOnce
+          run={() => {
+            setAutoBrief(null);
+            send({ overrideText: autoBrief });
+          }}
+        />
+      )}
+      <div className="f-dots grid min-h-[calc(100vh-4rem)] gap-4 p-3 sm:p-4 lg:grid-cols-[360px_1fr]">
         {/* Chat */}
-        <aside className="flex flex-col border-slate-200 bg-slate-50/90 backdrop-blur lg:sticky lg:top-14 lg:h-[calc(100vh-3.5rem)] lg:border-r" aria-label="Chat">
+        <aside className="f-panel flex max-h-[80vh] flex-col overflow-hidden lg:sticky lg:top-20 lg:h-[calc(100vh-6rem)] lg:max-h-none" aria-label="Chat">
+          <div className="flex items-center gap-2.5 border-b border-slate-200 px-4 py-3">
+            <Cube size={20} tone={3} />
+            <h2 className="font-display text-[15px] font-bold text-slate-900">Claude</h2>
+            {focus && <span className="ml-auto truncate text-xs text-slate-500">Editing: {focusName}</span>}
+          </div>
           <div ref={listRef} className="flex-1 space-y-3 overflow-y-auto p-4" aria-live="polite">
             {!section.messages.length && (
               <div className="space-y-3">
@@ -497,8 +522,7 @@ export function Workspace({ sectionId }: { sectionId: string }) {
                 </p>
                 <div className="space-y-1.5">
                   {STARTERS.map((s) => (
-                    <button key={s} onClick={() => setText(s)} className="block w-full rounded border border-slate-200 bg-white px-3 py-2 text-left text-sm text-slate-700 transition hover:border-indigo-600 hover:text-slate-900">
-                      <span className="mr-1.5 font-mono text-indigo-600" aria-hidden>&gt;</span>
+                    <button key={s} onClick={() => setText(s)} className="block w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-left text-sm text-slate-700 transition hover:border-indigo-600 hover:text-slate-900">
                       {s}
                     </button>
                   ))}
@@ -518,14 +542,14 @@ export function Workspace({ sectionId }: { sectionId: string }) {
           </div>
 
           <form
-            className="border-t border-slate-200 bg-slate-50 p-3"
+            className="border-t border-slate-200 bg-white p-3"
             onSubmit={(e) => {
               e.preventDefault();
               send();
             }}
           >
             {focus && (
-              <div className="mb-2 flex items-center justify-between rounded bg-indigo-50 px-2 py-1 font-mono text-xs text-indigo-800">
+              <div className="mb-2 flex items-center justify-between rounded-lg bg-indigo-50 px-2.5 py-1.5 text-xs font-medium text-indigo-800">
                 <span>Targeting: {focusName}</span>
                 <button type="button" className="underline" onClick={() => setSelected(null)}>
                   Whole section
@@ -623,7 +647,7 @@ export function Workspace({ sectionId }: { sectionId: string }) {
               rows={3}
               aria-label="Message"
               placeholder={placeholder}
-              className="w-full resize-none rounded border border-slate-300 bg-white px-3 py-2 font-mono text-[13px] placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+              className="w-full resize-none rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
             />
             <div className="mt-2 flex items-center justify-between">
               <div>
@@ -636,24 +660,27 @@ export function Workspace({ sectionId }: { sectionId: string }) {
                     ◇ Brand elements
                   </Button>
                 )}
-                <span className="sg-label">Paste links in your message</span>
               </div>
-              <Button type="submit" disabled={!!busy || (!text.trim() && !images.length && !brand.length)} className="px-3 py-1.5">
+              <button
+                type="submit"
+                disabled={!!busy || (!text.trim() && !images.length && !brand.length)}
+                className="f-spark h-9 rounded-lg px-4 text-sm font-bold transition disabled:cursor-not-allowed disabled:opacity-50"
+              >
                 Send
-              </Button>
+              </button>
             </div>
           </form>
         </aside>
 
         {/* Designs */}
-        <section className="min-w-0 p-4 lg:p-6" aria-label="Designs">
+        <section className="min-w-0 p-1 sm:p-2 lg:p-3" aria-label="Designs">
           {showOptions ? (
             <div className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <h1 className="text-xl font-semibold text-slate-900">
+                <h1 className="font-display text-2xl font-bold text-slate-900">
                   {section.variants.length ? (
                     <>
-                      Choose a design <span className="sg-label ml-2 align-middle text-indigo-600">select [1–3]</span>
+                      Choose a design
                     </>
                   ) : (
                     section.title
@@ -678,9 +705,9 @@ export function Workspace({ sectionId }: { sectionId: string }) {
                     <VariantCard key={v.id} variant={v} project={project} section={section} disabled />
                   ))}
                   {Array.from({ length: Math.max(0, VARIANT_DIRECTIONS.length - partial.length) }, (_, i) => (
-                    <div key={i} className="sg-scan flex h-80 flex-col items-center justify-center gap-3 rounded-md border border-slate-200 bg-white">
+                    <div key={i} className="sg-scan flex h-80 flex-col items-center justify-center gap-3 rounded-2xl border border-slate-200 bg-white shadow-[var(--f-shadow)]">
                       <Waveform className="h-16 w-3/4" />
-                      <span className="sg-label text-amber-700">Generating…</span>
+                      <span className="text-sm font-medium text-slate-500">Designing…</span>
                     </div>
                   ))}
                 </div>
@@ -693,8 +720,7 @@ export function Workspace({ sectionId }: { sectionId: string }) {
               ) : (
                 <Card className="grid min-h-80 place-items-center border-dashed text-center">
                   <div className="max-w-md space-y-2">
-                    <p className="sg-label text-indigo-600">Awaiting input</p>
-                    <p className="font-display text-lg font-semibold text-slate-900">Your 3 designs will appear here</p>
+                    <p className="font-display text-xl font-bold text-slate-900">Your 3 designs will appear here</p>
                     <p className="text-sm text-slate-600">Describe the section in the chat. Reference images and links help Claude match the look you want.</p>
                   </div>
                 </Card>
@@ -740,10 +766,20 @@ function ReviewAction({ section, onSend }: { section: Section; onSend: (note: st
           {label}
         </Button>
       ) : (
-        <Link href={`/review/${section.id}`} className="rounded px-3 py-1.5 font-mono text-xs uppercase tracking-wider text-indigo-600 hover:bg-slate-100">
+        <Link href={`/review/${section.id}`} className="rounded-lg px-3 py-1.5 text-sm font-semibold text-indigo-600 hover:bg-slate-100">
           {label}
         </Link>
       )}
     </span>
   );
+}
+
+/** Calls `run` once, after it first renders. */
+function RunOnce({ run }: { run: () => void }) {
+  useEffect(() => {
+    run();
+    // Only on mount: `run` is a fresh closure on every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  return null;
 }

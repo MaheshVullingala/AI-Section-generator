@@ -80,7 +80,7 @@ export function Gallery() {
       {error && <p className="mb-4 rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
       <div className="mb-6 flex flex-wrap items-baseline gap-x-4 gap-y-1">
         <h1 className="text-3xl font-bold text-slate-900">{tab === "mine" ? "My sections" : "Templates"}</h1>
-        <span className="sg-label">{tab === "mine" ? "// your content in approved designs" : "// approved designs, ready for your content"}</span>
+        <span className="sg-label">{tab === "mine" ? "Your content in approved designs" : "Approved designs, ready for your content"}</span>
       </div>
       <nav className="mb-5 flex gap-1 border-b border-slate-200" aria-label="Views">
         {(
@@ -193,7 +193,7 @@ function TemplateCard({ t, busy, onUse, admin, onStatus, used }: { t: Template; 
   const tv = latestVersion(t);
   const code = useMemo(() => compileScene(tv.scene, { rootClass: t.id }), [tv, t.id]);
   return (
-    <div className={cx("sg-lock flex flex-col rounded-md border border-slate-200 bg-white", t.status === "retired" && "opacity-60")}>
+    <div className={cx("sg-lock flex flex-col rounded-2xl border border-slate-200 bg-white", t.status === "retired" && "opacity-60")}>
       <div className="pointer-events-none h-48 overflow-hidden rounded-t-md border-b border-slate-200 bg-slate-50 p-2">
         <Preview code={code} designSystem={tv.designSystem} rootClass={t.id} breakpoints={tv.breakpoints} compact />
       </div>
@@ -210,7 +210,7 @@ function TemplateCard({ t, busy, onUse, admin, onStatus, used }: { t: Template; 
         {!!t.tags.length && (
           <ul className="flex flex-wrap gap-1">
             {t.tags.map((x) => (
-              <li key={x} className="rounded-sm bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] text-slate-600">
+              <li key={x} className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] text-slate-600">
                 {x}
               </li>
             ))}
@@ -226,7 +226,7 @@ function TemplateCard({ t, busy, onUse, admin, onStatus, used }: { t: Template; 
           </Button>
           {admin && (
             <>
-              <Link href={`/s/${t.sourceSectionId}`} className="rounded px-2 py-1.5 font-mono text-[11px] uppercase tracking-wider text-slate-600 hover:bg-slate-100">
+              <Link href={`/s/${t.sourceSectionId}`} className="rounded px-2 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-100">
                 Source
               </Link>
               <Button variant={t.status === "approved" ? "danger" : "ghost"} className="ml-auto px-2 py-1 text-[11px]" onClick={() => onStatus(t.status === "approved" ? "retired" : "approved")}>
@@ -245,7 +245,7 @@ function FillCard({ f, t, showOwner, onDuplicate, onDelete }: { f: Fill; t?: Tem
   const code = useMemo(() => (tv ? compileScene(applyContent(tv, f.content).scene, { rootClass: f.id }) : null), [tv, f]);
   const update = t && latestVersion(t).version > f.templateVersion;
   return (
-    <div className="sg-lock flex flex-col rounded-md border border-slate-200 bg-white">
+    <div className="sg-lock flex flex-col rounded-2xl border border-slate-200 bg-white">
       <Link href={`/f/${f.id}`} className="block rounded-t-md" aria-label={`Open ${f.title}`}>
         <div className="pointer-events-none h-48 overflow-hidden rounded-t-md border-b border-slate-200 bg-slate-50 p-2">
           {code && tv ? <Preview code={code} designSystem={tv.designSystem} rootClass={f.id} breakpoints={tv.breakpoints} compact /> : <div className="sg-label grid h-full place-items-center">Template not available</div>}

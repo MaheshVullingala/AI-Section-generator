@@ -302,7 +302,7 @@ function omit<T>(o: Record<string, T>, k: string): Record<string, T> {
 
 function Block({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <section className="space-y-2.5 rounded-md border border-slate-200 bg-white p-3">
+    <section className="space-y-2.5 rounded-2xl border border-slate-200 bg-white p-3">
       <h2 className="text-sm font-semibold text-slate-900">{title}</h2>
       {children}
     </section>
@@ -347,7 +347,7 @@ function GroupEditor({
     setOpen(it.key);
   };
   return (
-    <section className="space-y-2 rounded-md border border-slate-200 bg-white p-3">
+    <section className="space-y-2 rounded-2xl border border-slate-200 bg-white p-3">
       <div className="flex items-baseline justify-between gap-2">
         <h2 className="text-sm font-semibold text-slate-900">{group.label}</h2>
         <span className="sg-label">

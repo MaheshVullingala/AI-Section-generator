@@ -1,98 +1,355 @@
 @import "tailwindcss";
 
 /*
- * "Signal Lab" theme: a dark, EDA-inspired control room.
+ * "Launchpad" themes. Two palettes (Cadence Cool, Sky and Coral), each in light
+ * and dark. The theme lives on <html data-palette data-mode>; see lib/theme.ts.
  *
- * The app's components use Tailwind's slate/indigo/white classes. Rather than
- * rewrite every class, the palette is remapped here: slate is inverted (50 is
- * the darkest ground, 900 the brightest text), white is the panel colour,
- * indigo becomes signal cyan, and the status tints become dark tints.
+ * Components keep using Tailwind's slate / indigo / white / status classes. Each
+ * of those colours points at a --t-* variable that the active theme sets, so one
+ * class reads well in all four themes: slate runs from page (50) to ink (900),
+ * white is the panel colour, indigo is the accent. In dark mode the scales flip.
  * Generated section previews render in iframes on a true white canvas
- * (.sg-canvas) and never inherit any of this.
+ * (.sg-canvas) and never take any of this.
  */
-@theme {
-  --color-white: #122431;
-
-  --color-slate-50: #0d1a24;
-  --color-slate-100: #152a38;
-  --color-slate-200: #1f3a4c;
-  --color-slate-300: #2b4d61;
-  --color-slate-400: #5d7a8b;
-  --color-slate-500: #7f97a6;
-  --color-slate-600: #9fb3c0;
-  --color-slate-700: #bccbd5;
-  --color-slate-800: #d0dde5;
-  --color-slate-900: #e6eff4;
-  --color-slate-950: #f3f8fb;
-
-  --color-indigo-50: #0f3238;
-  --color-indigo-100: #9ff5ee;
-  --color-indigo-200: #17585e;
-  --color-indigo-300: #1f7f80;
-  --color-indigo-400: #2bb5ae;
-  --color-indigo-500: #5eeae0;
-  --color-indigo-600: #36e2d6;
-  --color-indigo-700: #6af0e6;
-  --color-indigo-800: #8ff4ec;
-  --color-indigo-900: #b5f8f2;
-
-  --color-red-50: #3a1a22;
-  --color-red-600: #ff7a7a;
-  --color-red-700: #ff9a9a;
-  --color-red-800: #ffb3b3;
-  --color-amber-50: #3a2a10;
-  --color-amber-700: #ffb547;
-  --color-amber-900: #ffd08a;
-  --color-emerald-50: #0f2f26;
-  --color-emerald-700: #4be3a5;
-  --color-emerald-800: #7debbd;
-  --color-violet-100: #2a2350;
-  --color-violet-700: #c4b2ff;
-
-  --color-signal: #36e2d6;
-  --color-amp: #ffb547;
-  --color-trace: #1f3a4c;
-}
-
 @theme inline {
-  --font-sans: var(--font-plex-sans);
+  --color-white: var(--t-white);
+  --color-black: #000;
+
+  --color-slate-50: var(--t-slate-50);
+  --color-slate-100: var(--t-slate-100);
+  --color-slate-200: var(--t-slate-200);
+  --color-slate-300: var(--t-slate-300);
+  --color-slate-400: var(--t-slate-400);
+  --color-slate-500: var(--t-slate-500);
+  --color-slate-600: var(--t-slate-600);
+  --color-slate-700: var(--t-slate-700);
+  --color-slate-800: var(--t-slate-800);
+  --color-slate-900: var(--t-slate-900);
+  --color-slate-950: var(--t-slate-950);
+
+  --color-indigo-50: var(--t-indigo-50);
+  --color-indigo-100: var(--t-indigo-100);
+  --color-indigo-200: var(--t-indigo-200);
+  --color-indigo-300: var(--t-indigo-300);
+  --color-indigo-400: var(--t-indigo-400);
+  --color-indigo-500: var(--t-indigo-500);
+  --color-indigo-600: var(--t-indigo-600);
+  --color-indigo-700: var(--t-indigo-700);
+  --color-indigo-800: var(--t-indigo-800);
+  --color-indigo-900: var(--t-indigo-900);
+
+  --color-red-50: var(--t-red-50);
+  --color-red-100: var(--t-red-100);
+  --color-red-600: var(--t-red-600);
+  --color-red-700: var(--t-red-700);
+  --color-red-800: var(--t-red-800);
+  --color-amber-50: var(--t-amber-50);
+  --color-amber-100: var(--t-amber-100);
+  --color-amber-300: var(--t-amber-300);
+  --color-amber-500: var(--t-amber-500);
+  --color-amber-700: var(--t-amber-700);
+  --color-amber-800: var(--t-amber-800);
+  --color-amber-900: var(--t-amber-900);
+  --color-emerald-50: var(--t-emerald-50);
+  --color-emerald-100: var(--t-emerald-100);
+  --color-emerald-700: var(--t-emerald-700);
+  --color-emerald-800: var(--t-emerald-800);
+  --color-violet-100: var(--t-violet-100);
+  --color-violet-700: var(--t-violet-700);
+
+  --font-sans: var(--font-inter);
   --font-mono: var(--font-plex-mono);
-  --font-display: var(--font-chakra);
+  --font-display: var(--font-manrope);
 }
 
-:root {
-  --sg-base: #0d1a24;
-  --sg-signal: #36e2d6;
-  --sg-amp: #ffb547;
-  --sg-trace: #1f3a4c;
+/* ---------- Shared light values (status colours) ---------- */
+:root,
+html[data-mode="light"] {
+  color-scheme: light;
+  --t-red-50: #fef2f2;
+  --t-red-100: #fee2e2;
+  --t-red-600: #dc2626;
+  --t-red-700: #b91c1c;
+  --t-red-800: #991b1b;
+  --t-amber-50: #fffbeb;
+  --t-amber-100: #fef3c7;
+  --t-amber-300: #fcd34d;
+  --t-amber-500: #f59e0b;
+  --t-amber-700: #b45309;
+  --t-amber-800: #92400e;
+  --t-amber-900: #78350f;
+  --t-emerald-50: #ecfdf5;
+  --t-emerald-100: #d1fae5;
+  --t-emerald-700: #047857;
+  --t-emerald-800: #065f46;
+  --t-violet-100: #ede9fe;
+  --t-violet-700: #6d28d9;
+  --f-shadow: 0 1px 2px rgb(11 31 58 / 0.05), 0 8px 24px -12px rgb(11 31 58 / 0.18);
+  --f-shadow-lg: 0 20px 50px rgb(11 31 58 / 0.16);
+}
+
+/* ---------- Cadence Cool · light (default) ---------- */
+:root,
+html[data-palette="cool"][data-mode="light"] {
+  --t-white: #ffffff;
+  --t-slate-50: #f2f8fa;
+  --t-slate-100: #e7f0f4;
+  --t-slate-200: #d9e5ec;
+  --t-slate-300: #c3d3dd;
+  --t-slate-400: #8fa3b2;
+  --t-slate-500: #62778a;
+  --t-slate-600: #475c6f;
+  --t-slate-700: #33475a;
+  --t-slate-800: #1b3247;
+  --t-slate-900: #04324f;
+  --t-slate-950: #021c2e;
+  --t-indigo-50: #e3f5f8;
+  --t-indigo-100: #c8ebf3;
+  --t-indigo-200: #a3dceb;
+  --t-indigo-300: #6cc6de;
+  --t-indigo-400: #33a6d8;
+  --t-indigo-500: #1e8fd6;
+  --t-indigo-600: #147bd1;
+  --t-indigo-700: #0f67b0;
+  --t-indigo-800: #0e5390;
+  --t-indigo-900: #0c416f;
+  --f-hero-bg: #04324f;
+  --f-hero-glow: #0b5e86;
+  --f-hero-ink: #ffffff;
+  --f-hero-mut: #bfe3f0;
+  --f-nav-on-bg: #ffffff;
+  --f-nav-on-ink: #04324f;
+  --f-hero-track: #0e4b6e;
+  --f-g1: #2dccd3;
+  --f-g2: #147bd1;
+  --f-g3: #7be3d8;
+  --f-hot: #0fa3b1;
+  --f-ink: #04324f;
+  --f-on-ink: #ffffff;
+  --f-canvas: #eaf3f6;
+  --f-dot: #c3d7de;
+  --f-dock: #04324f;
+  --f-dock-ink: #ffffff;
+  --f-dock-mut: #bfe3f0;
+  --f-dock-on: #0b5e86;
+  --f-c1t: #3a7ca5;
+  --f-c1l: #165a85;
+  --f-c1r: #0b3f63;
+  --f-c2t: #8ef0ea;
+  --f-c2l: #2dccd3;
+  --f-c2r: #169ba8;
+  --f-c3t: #7cc4ff;
+  --f-c3l: #147bd1;
+  --f-c3r: #0d5a9e;
+}
+
+/* ---------- Sky and Coral · light ---------- */
+html[data-palette="coral"][data-mode="light"] {
+  --t-white: #ffffff;
+  --t-slate-50: #f7fafd;
+  --t-slate-100: #edf2f8;
+  --t-slate-200: #dfe7f1;
+  --t-slate-300: #c9d6e5;
+  --t-slate-400: #95a6bb;
+  --t-slate-500: #647892;
+  --t-slate-600: #4a5d76;
+  --t-slate-700: #344660;
+  --t-slate-800: #1d2f49;
+  --t-slate-900: #0b2545;
+  --t-slate-950: #06172e;
+  --t-indigo-50: #e6f1fd;
+  --t-indigo-100: #cfe3fa;
+  --t-indigo-200: #a9cdf5;
+  --t-indigo-300: #7cb2ec;
+  --t-indigo-400: #4f95dc;
+  --t-indigo-500: #3a86d2;
+  --t-indigo-600: #2f78c4;
+  --t-indigo-700: #2465a8;
+  --t-indigo-800: #1f5e9e;
+  --t-indigo-900: #173f6a;
+  --f-hero-bg: #ddeeff;
+  --f-hero-glow: #f6fbff;
+  --f-hero-ink: #0b2545;
+  --f-hero-mut: #3e5a7a;
+  --f-nav-on-bg: #0b2545;
+  --f-nav-on-ink: #ffffff;
+  --f-hero-track: #c3daf2;
+  --f-g1: #ff6b5a;
+  --f-g2: #ffa24c;
+  --f-g3: #ff5c8a;
+  --f-hot: #ff6b5a;
+  --f-ink: #0b2545;
+  --f-on-ink: #ffffff;
+  --f-canvas: #eef4fa;
+  --f-dot: #c9d8e8;
+  --f-dock: #0b2545;
+  --f-dock-ink: #ffffff;
+  --f-dock-mut: #c9d8e8;
+  --f-dock-on: #22436b;
+  --f-c1t: #9ccbff;
+  --f-c1l: #4a9bea;
+  --f-c1r: #2f78c4;
+  --f-c2t: #ffc2b5;
+  --f-c2l: #ff6b5a;
+  --f-c2r: #e04a3a;
+  --f-c3t: #ffe0a8;
+  --f-c3l: #ffa24c;
+  --f-c3r: #e07e1f;
+}
+
+/* ---------- Shared dark values ---------- */
+html[data-mode="dark"] {
   color-scheme: dark;
+  --t-red-50: #3a1a22;
+  --t-red-100: #4a1f29;
+  --t-red-600: #ff7a7a;
+  --t-red-700: #ff9a9a;
+  --t-red-800: #ffb3b3;
+  --t-amber-50: #3a2a10;
+  --t-amber-100: #4a3614;
+  --t-amber-300: #8a6420;
+  --t-amber-500: #e0a030;
+  --t-amber-700: #ffb547;
+  --t-amber-800: #ffc56b;
+  --t-amber-900: #ffd08a;
+  --t-emerald-50: #0f2f26;
+  --t-emerald-100: #13402f;
+  --t-emerald-700: #4be3a5;
+  --t-emerald-800: #7debbd;
+  --t-violet-100: #2a2350;
+  --t-violet-700: #c4b2ff;
+  --f-shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 10px 28px -14px rgb(0 0 0 / 0.6);
+  --f-shadow-lg: 0 24px 60px rgb(0 0 0 / 0.5);
+  --f-hero-ink: #ffffff;
+  --f-nav-on-bg: #ffffff;
+}
+
+/* ---------- Cadence Cool · dark ---------- */
+html[data-palette="cool"][data-mode="dark"] {
+  --t-white: #0c1d2d;
+  --t-slate-50: #06121d;
+  --t-slate-100: #10253a;
+  --t-slate-200: #1d3448;
+  --t-slate-300: #284660;
+  --t-slate-400: #5a7489;
+  --t-slate-500: #8099ab;
+  --t-slate-600: #a0b4c4;
+  --t-slate-700: #bccbd7;
+  --t-slate-800: #d4e0e9;
+  --t-slate-900: #e6f2f8;
+  --t-slate-950: #f4fafd;
+  --t-indigo-50: #0f3550;
+  --t-indigo-100: #12406a;
+  --t-indigo-200: #1a5a86;
+  --t-indigo-300: #2378a8;
+  --t-indigo-400: #2e98cc;
+  --t-indigo-500: #5cc6f4;
+  --t-indigo-600: #38b6f0;
+  --t-indigo-700: #7dd0f7;
+  --t-indigo-800: #a4dffa;
+  --t-indigo-900: #c9eefd;
+  --f-hero-bg: #021a2b;
+  --f-hero-glow: #0b4a6e;
+  --f-hero-mut: #bfe3f0;
+  --f-nav-on-ink: #021a2b;
+  --f-hero-track: #123a55;
+  --f-g1: #2dccd3;
+  --f-g2: #147bd1;
+  --f-g3: #7be3d8;
+  --f-hot: #14a7b5;
+  --f-ink: #e6f2f8;
+  --f-on-ink: #06121d;
+  --f-canvas: #07131e;
+  --f-dot: #1a3044;
+  --f-dock: #13293d;
+  --f-dock-ink: #e6f2f8;
+  --f-dock-mut: #9fb9cc;
+  --f-dock-on: #1b4c6e;
+  --f-c1t: #3a7ca5;
+  --f-c1l: #165a85;
+  --f-c1r: #0b3f63;
+  --f-c2t: #8ef0ea;
+  --f-c2l: #2dccd3;
+  --f-c2r: #169ba8;
+  --f-c3t: #7cc4ff;
+  --f-c3l: #147bd1;
+  --f-c3r: #0d5a9e;
+}
+
+/* ---------- Sky and Coral · dark ---------- */
+html[data-palette="coral"][data-mode="dark"] {
+  --t-white: #121c2b;
+  --t-slate-50: #0a111c;
+  --t-slate-100: #172233;
+  --t-slate-200: #223047;
+  --t-slate-300: #2d3e58;
+  --t-slate-400: #5f6f86;
+  --t-slate-500: #8292a8;
+  --t-slate-600: #a3b1c4;
+  --t-slate-700: #bfcada;
+  --t-slate-800: #d6dee9;
+  --t-slate-900: #eef3fa;
+  --t-slate-950: #f7f9fc;
+  --t-indigo-50: #16304d;
+  --t-indigo-100: #1c3b5f;
+  --t-indigo-200: #24507f;
+  --t-indigo-300: #3068a3;
+  --t-indigo-400: #4688cf;
+  --t-indigo-500: #78b8f4;
+  --t-indigo-600: #5aa6f0;
+  --t-indigo-700: #9cc9f7;
+  --t-indigo-800: #bfdcfa;
+  --t-indigo-900: #dcecfc;
+  --f-hero-bg: #0f1b2d;
+  --f-hero-glow: #3a2530;
+  --f-hero-mut: #b5c4d8;
+  --f-nav-on-ink: #0f1b2d;
+  --f-hero-track: #243650;
+  --f-g1: #ff6b5a;
+  --f-g2: #ffa24c;
+  --f-g3: #ff5c8a;
+  --f-hot: #ff6b5a;
+  --f-ink: #eef3fa;
+  --f-on-ink: #0a111c;
+  --f-canvas: #090f18;
+  --f-dot: #1d2a3b;
+  --f-dock: #1a2638;
+  --f-dock-ink: #eef3fa;
+  --f-dock-mut: #b5c4d8;
+  --f-dock-on: #2a3d5c;
+  --f-c1t: #9ccbff;
+  --f-c1l: #4a9bea;
+  --f-c1r: #2f78c4;
+  --f-c2t: #ffc2b5;
+  --f-c2l: #ff6b5a;
+  --f-c2r: #e04a3a;
+  --f-c3t: #ffe0a8;
+  --f-c3l: #ffa24c;
+  --f-c3r: #e07e1f;
 }
 
 body {
-  background: var(--sg-base);
-  color: #e6eff4;
-  font-family: var(--font-plex-sans), system-ui, sans-serif;
-  caret-color: var(--sg-signal);
+  background: var(--t-slate-50);
+  color: var(--t-slate-900);
+  font-family: var(--font-inter), system-ui, sans-serif;
 }
 
 ::selection {
-  background: #36e2d655;
+  background: color-mix(in srgb, var(--t-indigo-600) 30%, transparent);
 }
 
 h1,
 h2,
 h3 {
-  font-family: var(--font-chakra), var(--font-plex-sans), system-ui, sans-serif;
-  letter-spacing: 0.01em;
+  font-family: var(--font-manrope), var(--font-inter), system-ui, sans-serif;
+  letter-spacing: -0.01em;
 }
 
-/* Instrument-readout label: small mono caps. */
+/* Small secondary label (kept as a class name so existing markup restyles). */
 .sg-label {
-  font-family: var(--font-plex-mono), ui-monospace, monospace;
-  font-size: 11px;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: #7f97a6;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--t-slate-500);
 }
 
 /* Generated sections always sit on a true white canvas. */
@@ -100,87 +357,100 @@ h3 {
   background: #ffffff;
 }
 
-/* Circuit traces behind the whole app. */
-.sg-traces {
-  position: fixed;
-  inset: 0;
-  z-index: 0;
-  pointer-events: none;
-  width: 100%;
-  height: 100%;
-}
-.sg-traces path {
-  fill: none;
-  stroke: var(--sg-trace);
-  stroke-width: 1.5;
-  vector-effect: non-scaling-stroke;
-  opacity: 0.7;
-}
-.sg-traces circle {
-  fill: var(--sg-base);
-  stroke: var(--sg-trace);
-  stroke-width: 1.5;
-}
-/* Corner brackets that lock on when a card is hovered or focused. */
+/* Cards that lift on hover. */
 .sg-lock {
-  position: relative;
-}
-.sg-lock::before,
-.sg-lock::after {
-  content: "";
-  position: absolute;
-  width: 12px;
-  height: 12px;
-  border: 2px solid var(--sg-signal);
-  opacity: 0;
-  pointer-events: none;
   transition:
-    opacity 0.2s,
-    transform 0.2s;
+    transform 0.2s,
+    box-shadow 0.2s;
 }
-.sg-lock::before {
-  top: -1px;
-  left: -1px;
-  border-right: 0;
-  border-bottom: 0;
-  transform: translate(-4px, -4px);
-}
-.sg-lock::after {
-  bottom: -1px;
-  right: -1px;
-  border-left: 0;
-  border-top: 0;
-  transform: translate(4px, 4px);
-}
-.sg-lock:hover::before,
-.sg-lock:hover::after,
-.sg-lock:focus-visible::before,
-.sg-lock:focus-visible::after,
-.sg-lock:focus-within::before,
-.sg-lock:focus-within::after {
-  opacity: 1;
-  transform: none;
+.sg-lock:hover,
+.sg-lock:focus-visible,
+.sg-lock:focus-within {
+  transform: translateY(-2px);
+  box-shadow: var(--f-shadow-lg);
 }
 
-/* Glow for primary actions. */
-.sg-glow:hover:not(:disabled) {
-  box-shadow: 0 0 18px -4px var(--sg-signal);
+/* Moving brand gradient: the one bright accent of the app. */
+.f-spark {
+  background: linear-gradient(90deg, var(--f-g1), var(--f-g2), var(--f-g3), var(--f-g1));
+  background-size: 200% 100%;
+  animation: f-sweep 6s linear infinite;
+  color: #fff;
 }
-
-/* The logo's blinking core and the status LED. */
-.sg-blink {
-  animation: sg-blink 2s steps(2) infinite;
-}
-@keyframes sg-blink {
-  50% {
-    opacity: 0.25;
+@keyframes f-sweep {
+  from {
+    background-position: 0% 50%;
+  }
+  to {
+    background-position: 200% 50%;
   }
 }
 
-/* Waveform loader. */
+/* Dot grid behind the design canvas. */
+.f-dots {
+  background-color: var(--f-canvas);
+  background-image: radial-gradient(var(--f-dot) 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+
+/* Floating panel. */
+.f-panel {
+  background: var(--t-white);
+  border: 1px solid var(--t-slate-200);
+  border-radius: 16px;
+  box-shadow: var(--f-shadow);
+}
+
+/* Home hero band. */
+.f-hero {
+  background-color: var(--f-hero-bg);
+  background-image: radial-gradient(800px 420px at 85% 0%, var(--f-hero-glow) 0%, transparent 60%);
+  color: var(--f-hero-ink);
+}
+
+.f-bob {
+  animation: f-bob 5s ease-in-out infinite;
+}
+@keyframes f-bob {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-8px);
+  }
+}
+.f-fan-l {
+  animation: f-fan-l 7s ease-in-out infinite;
+  transform-origin: bottom center;
+}
+.f-fan-r {
+  animation: f-fan-r 7s ease-in-out infinite;
+  transform-origin: bottom center;
+}
+@keyframes f-fan-l {
+  0%,
+  100% {
+    transform: rotate(-9deg) translate(-6px, 10px);
+  }
+  50% {
+    transform: rotate(-11deg) translate(-12px, 8px);
+  }
+}
+@keyframes f-fan-r {
+  0%,
+  100% {
+    transform: rotate(8deg) translate(6px, 12px);
+  }
+  50% {
+    transform: rotate(10deg) translate(12px, 10px);
+  }
+}
+
+/* Loader trace, used in place of a spinner while Claude works. */
 .sg-wave path {
   fill: none;
-  stroke: var(--sg-amp);
+  stroke: var(--t-indigo-600);
   stroke-width: 1.6;
   stroke-dasharray: 8 4;
   animation: sg-wave 1.2s linear infinite;
@@ -192,7 +462,7 @@ h3 {
   }
 }
 
-/* Scan line sweeping a placeholder while a design generates. */
+/* Shimmer over a placeholder while a design generates. */
 .sg-scan {
   position: relative;
   overflow: hidden;
@@ -202,7 +472,7 @@ h3 {
   position: absolute;
   inset: 0 0 auto;
   height: 40%;
-  background: linear-gradient(to bottom, transparent, #36e2d61f, transparent);
+  background: linear-gradient(to bottom, transparent, color-mix(in srgb, var(--t-indigo-600) 14%, transparent), transparent);
   animation: sg-scan 2.4s ease-in-out infinite;
 }
 @keyframes sg-scan {
@@ -215,13 +485,15 @@ h3 {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .sg-blink,
+  .f-spark,
+  .f-bob,
+  .f-fan-l,
+  .f-fan-r,
   .sg-wave path,
   .sg-scan::after {
     animation: none;
   }
-  .sg-lock::before,
-  .sg-lock::after {
+  .sg-lock {
     transition: none;
   }
 }

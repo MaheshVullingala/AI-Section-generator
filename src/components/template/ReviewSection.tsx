@@ -25,7 +25,7 @@ const TONES = {
   slate: "bg-slate-100 text-slate-700",
 };
 export function Badge({ label, tone }: { label: string; tone: keyof typeof TONES }) {
-  return <span className={cx("rounded-sm px-2 py-0.5 font-mono text-[10px] font-medium uppercase tracking-wider", TONES[tone])}>{label}</span>;
+  return <span className={cx("rounded-full px-2.5 py-0.5 text-xs font-medium", TONES[tone])}>{label}</span>;
 }
 
 /**
@@ -170,7 +170,7 @@ export function ReviewSection({ sectionId }: { sectionId: string }) {
       wide
       crumbs={[{ label: "Review", href: "/review" }, { label: review.title || section.title }]}
       actions={
-        <Link href={`/s/${section.id}`} className="rounded px-3 py-1.5 font-mono text-xs uppercase tracking-wider text-slate-600 hover:bg-slate-100 hover:text-indigo-600">
+        <Link href={`/s/${section.id}`} className="rounded-full px-3 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-100 hover:text-indigo-600">
           Open section
         </Link>
       }
@@ -361,7 +361,7 @@ function SelectionPanel({ scene, selected, slots, onSlots }: { scene: Scene; sel
   const kinds: SlotKind[] = node.tag === "img" ? ["image"] : node.tag === "svg" ? ["icon"] : !node.children?.length ? ["text", "link"] : ["link"];
   const lookAlikes = parent?.children?.map((c, i) => (c.tag === node.tag ? i : -1)).filter((i) => i >= 0) ?? [];
   return (
-    <div className="flex flex-wrap items-center gap-2 rounded-md border border-slate-200 bg-white px-3 py-2 text-sm">
+    <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-slate-200 bg-white px-3 py-2 text-sm">
       <span className="font-mono text-xs text-slate-500">
         Selected: {node.name || node.tag} <span className="text-slate-400">#{node.id}</span>
       </span>
