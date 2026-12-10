@@ -641,6 +641,11 @@ export function Workspace({ sectionId }: { sectionId: string }) {
             Edit in Image studio
           </Link>
         )}
+        {section.pdf && (
+          <Link href={`/pdf?section=${section.id}`} className="rounded-full bg-indigo-50 px-3 py-1.5 text-sm font-semibold text-indigo-700 hover:bg-indigo-100">
+            Edit on PDF to HTML
+          </Link>
+        )}
         {hasDesign && <ReviewAction section={section} onSend={async (note) => {
           try {
             await persist(submitForReview(section, project, role.email || "admin", note));

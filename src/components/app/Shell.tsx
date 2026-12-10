@@ -38,6 +38,7 @@ export function Shell({
         { href: "/review", label: "Review" },
         { href: "/brand", label: "Brand library" },
         { href: "/images", label: "Image studio" },
+        { href: "/pdf", label: "PDF to HTML" },
       ]
     : [
         { href: "/templates", label: "Templates" },
