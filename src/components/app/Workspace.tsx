@@ -1,4 +1,5 @@
 "use client";
+import { allowanceLevel, publishAllowance, useAllowance } from "@/lib/allowance";
 import { authHeaders } from "@/lib/supabase";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -8,9 +9,12 @@ import { compileScene } from "@/lib/scene/compile";
 import { findNode } from "@/lib/scene/ops";
 import type { Scene } from "@/lib/scene/types";
 import { store } from "@/lib/storage";
-import { VARIANT_DIRECTIONS } from "@/lib/catalog";
+import { INTENSITIES, VARIANT_DIRECTIONS, type Intensity } from "@/lib/catalog";
+import { checkSection } from "@/lib/check";
+import { briefFromEnhanced, type EnhanceResult } from "@/lib/refine/brief";
+import { type EditIntent, type EditMeta, rebasePatch, type SceneDiff, type ScenePatch, type ValidationCheck } from "@/lib/refine/edit";
 import { uid } from "@/lib/tokens";
-import type { BrandPick, ChatImage, ChatMessage, Project, SavedSection, Section, SectionSpec, Variant } from "@/lib/types";
+import type { Allowance, BrandPick, ChatImage, ChatMessage, Project, SavedSection, Section, SectionSpec, Variant } from "@/lib/types";
 import { BRAND_ELEMENTS, brandElement } from "@/lib/brand/elements";
 import { brandMotion, motionsFor } from "@/lib/brand/motions";
 import { BrandThumb } from "../BrandThumb";
@@ -21,15 +25,31 @@ import { brandStartKey } from "./BrandLibrary";
 import { promptStartKey } from "./Home";
 import { reviewBadge, submitForReview } from "@/lib/template/workflow";
 import { Badge } from "../template/ReviewSection";
-import { useRole } from "./AuthGate";
+import { useRole, useSession } from "./AuthGate";
+import { EnhanceCard, type EnhanceState } from "./EnhanceCard";
 import { Shell } from "./Shell";
+import { AllowanceNotice } from "./Usage";
 
 type VariantResult = { ok: true; variant: Variant } | { ok: false; direction: string; error: string };
 type ChatResponse =
   | { type: "questions"; message: string; questions: string[] }
   | { type: "brief"; message: string; brief: Record<string, unknown>; spec: SectionSpec; title?: string }
   | { type: "variants"; message: string; variants: VariantResult[]; brief?: Record<string, unknown>; spec: SectionSpec; title?: string }
-  | { type: "refined"; message: string; scene: Scene; html: string; css: string; js: string; issues: string[] };
+  | {
+      type: "refined";
+      message: string;
+      scene: Scene;
+      html: string;
+      css: string;
+      js: string;
+      issues: string[];
+      edit: EditIntent;
+      diff: SceneDiff;
+      patch: ScenePatch;
+      validation: ValidationCheck[];
+      model: string;
+      usage: EditMeta["usage"];
+    };
 
 const STARTERS = [
   "A pricing section with 3 plans and a monthly/yearly toggle",
@@ -40,6 +60,15 @@ const STARTERS = [
 
 /** Longest we wait for one chat request before showing an error. Each design is its own request. */
 const TIMEOUTS = { thinking: 3 * 60_000, designing: 6 * 60_000, refining: 6 * 60_000 } as const;
+
+/**
+ * The 2nd and 3rd designs start this long after the 1st. They share the design system,
+ * brief and images with it, and a prompt cache entry can only be read once the first
+ * request has started answering, so a short head start lets them pay the cached rate.
+ */
+const CACHE_HEAD_START_MS = 6_000;
+
+const PREMIUM_KEY = "forma.premium";
 
 /** Claude only sees the newest reference images (see /api/chat), so older ones aren't uploaded. */
 const MAX_SENT_IMAGES = 4;
@@ -77,7 +106,9 @@ async function callChat(payload: { section: Section } & Record<string, unknown>,
       body: JSON.stringify({ ...payload, section: slimSection(payload.section) }),
       signal: controller.signal,
     });
-    const data = (await res.json().catch(() => ({}))) as ChatResponse & { error?: string };
+    const data = (await res.json().catch(() => ({}))) as ChatResponse & { error?: string; allowance?: Allowance };
+    // Every reply carries the updated monthly allowance; share it with the meters.
+    publishAllowance(data.allowance);
     if (!res.ok || data.error) {
       if (res.status === 413) throw new Error("That message is too large to send. Try fewer or smaller images.");
       if (res.status === 504) throw new Error("The server ran out of time on this request. Try again, or ask for a smaller change.");
@@ -91,6 +122,18 @@ async function callChat(payload: { section: Section } & Record<string, unknown>,
   } finally {
     clearTimeout(timer);
   }
+}
+
+async function callEnhance(payload: Record<string, unknown>): Promise<EnhanceState & { usage?: unknown }> {
+  const res = await fetch("/api/enhance", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...(await authHeaders()) },
+    body: JSON.stringify(payload),
+  });
+  const data = (await res.json().catch(() => ({}))) as { error?: string; allowance?: Allowance } & Omit<EnhanceState, "original">;
+  publishAllowance(data.allowance);
+  if (!res.ok || data.error) throw new Error(data.error || `Request failed (${res.status}).`);
+  return { ...data, original: String(payload.prompt ?? "") };
 }
 
 /** Seconds since the component mounted, updated every second. */
@@ -248,6 +291,28 @@ export function Workspace({ sectionId }: { sectionId: string }) {
   /** Designs that have arrived while the others are still generating. */
   const [partial, setPartial] = useState<Variant[]>([]);
   const [selected, setSelected] = useState<{ id: string; name: string } | null>(null);
+  const [allowance] = useAllowance();
+  const overAllowance = allowanceLevel(allowance) === "over";
+  // Premium (Opus) is off by default and remembered per browser. The composer only
+  // renders after the section loads in the browser, so reading storage here is safe.
+  const [premium, setPremium] = useState(() => {
+    try {
+      return typeof window !== "undefined" && localStorage.getItem(PREMIUM_KEY) === "1";
+    } catch {
+      return false;
+    }
+  });
+  const setPremiumPref = (on: boolean) => {
+    setPremium(on);
+    try {
+      localStorage.setItem(PREMIUM_KEY, on ? "1" : "0");
+    } catch {}
+  };
+  const session = useSession();
+  /** Minimal / Balanced / Expressive, applied to all 3 designs. */
+  const [intensity, setIntensity] = useState<Intensity>("balanced");
+  const [enhance, setEnhance] = useState<EnhanceState | null>(null);
+  const [enhancing, setEnhancing] = useState(false);
   const workingScene = useRef<Scene | undefined>(undefined);
   const listRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -266,6 +331,7 @@ export function Workspace({ sectionId }: { sectionId: string }) {
       sectionRef.current = s;
       setSection(s);
       setProject(p);
+      if (s?.spec.intensity) setIntensity(s.spec.intensity);
       // A brand pick handed over from the Brand library starts in the composer.
       try {
         const start = JSON.parse(sessionStorage.getItem(brandStartKey(sectionId)) || "null");
@@ -348,9 +414,10 @@ export function Workspace({ sectionId }: { sectionId: string }) {
     const errors: string[] = [];
     let spec = next.spec;
     await Promise.all(
-      VARIANT_DIRECTIONS.map(async (d) => {
+      VARIANT_DIRECTIONS.map(async (d, i) => {
         try {
-          const data = await callChat({ project, section: next, action: "regenerate", direction: d.id }, TIMEOUTS.designing);
+          if (i > 0) await new Promise((r) => setTimeout(r, CACHE_HEAD_START_MS));
+          const data = await callChat({ project, section: next, action: "regenerate", direction: d.id, premium }, TIMEOUTS.designing);
           if (data.type !== "variants") throw new Error("Unexpected reply from the server.");
           spec = data.spec;
           for (const v of data.variants) {
@@ -375,7 +442,7 @@ export function Workspace({ sectionId }: { sectionId: string }) {
 
   const send = async (opts: { action?: "auto" | "regenerate"; overrideText?: string } = {}) => {
     const body = (opts.overrideText ?? text).trim();
-    if (busy || (!body && !images.length && !brand.length && opts.action !== "regenerate")) return;
+    if (busy || overAllowance || (!body && !images.length && !brand.length && opts.action !== "regenerate")) return;
     let next = section;
     if (opts.action !== "regenerate" || body) {
       const user = msg("user", body || (brand.length ? "Add the brand elements below." : "(reference images)"), {
@@ -386,8 +453,12 @@ export function Workspace({ sectionId }: { sectionId: string }) {
       });
       if (brand.length) rememberBrand(project.id, brand);
       next = { ...section, messages: [...section.messages, user] };
-      await persist(next);
     }
+    if (!hasDesign) next = { ...next, spec: { ...next.spec, intensity } };
+    if (next !== section) await persist(next);
+    setEnhance(null);
+    const baseVersion = next.versions.length;
+    const baseScene = workingScene.current;
     setText("");
     setImages([]);
     setBrand([]);
@@ -407,6 +478,7 @@ export function Workspace({ sectionId }: { sectionId: string }) {
           action: "auto",
           scene: refining ? workingScene.current : undefined,
           focusNodeId: refining ? focus : undefined,
+          premium,
         },
         TIMEOUTS[stage],
       );
@@ -422,14 +494,101 @@ export function Workspace({ sectionId }: { sectionId: string }) {
         const q = data.questions.length ? `\n${data.questions.map((x) => `• ${x}`).join("\n")}` : "";
         await persist({ ...next, messages: [...next.messages, msg("assistant", data.message + q, { kind: "questions" })] });
       } else if (data.type === "refined") {
-        const v = makeVersion({ html: data.html, css: data.css, js: data.js }, (focus ? `${focusName}: ` : "") + (body || "Chat change"), data.issues, data.scene);
-        await persist({
-          ...next,
-          versions: [...next.versions, v],
-          draft: undefined,
-          messages: [...next.messages, msg("assistant", `${data.message}\nSaved as v${next.versions.length + 1}.`, { kind: "refined" })],
-        });
+        await saveRefinement(next, data, { body, baseVersion, baseScene });
       }
+    } catch (e) {
+      await persist({ ...next, messages: [...next.messages, msg("assistant", e instanceof Error ? e.message : String(e), { kind: "error" })] });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  /**
+   * Saves a chat change as a new version with how it was read and checked. If a teammate
+   * saved a newer version meanwhile, the change is re-applied on top of theirs when the two
+   * touched different elements; otherwise nothing is overwritten and the person is told.
+   */
+  const saveRefinement = async (next: Section, data: Extract<ChatResponse, { type: "refined" }>, ctx: { body: string; baseVersion: number; baseScene?: Scene }) => {
+    const latest = (await store.getSection(next.id).catch(() => null)) ?? next;
+    const theirsAhead = latest.versions.length > ctx.baseVersion;
+    let scene = data.scene;
+    let code: { html: string; css: string; js: string } = data;
+    let issues = data.issues;
+    let base = next;
+    if (theirsAhead) {
+      const latestScene = latest.versions[latest.versions.length - 1]?.scene;
+      const rebased = ctx.baseScene && latestScene ? rebasePatch(ctx.baseScene, latestScene, data.patch) : ({ ok: false, conflicts: ["the whole section"] } as const);
+      // Keep any messages either side added.
+      const known = new Set(latest.messages.map((m) => m.id));
+      base = { ...latest, messages: [...latest.messages, ...next.messages.filter((m) => !known.has(m.id))] };
+      if (!rebased.ok) {
+        const note = `Someone saved v${latest.versions.length} while I was working, and it changed ${rebased.conflicts.slice(0, 3).join(", ")} too. I didn't apply my change so their work isn't lost. Ask again to apply it to the new version.`;
+        await persist({ ...base, messages: [...base.messages, msg("assistant", note, { kind: "error" })] });
+        return;
+      }
+      scene = rebased.scene;
+      code = compileScene(scene, { rootClass: next.id });
+      issues = checkSection(code, next.id, next.spec);
+    }
+    const meta: EditMeta = {
+      originalInstruction: ctx.body,
+      edit: data.edit,
+      diff: data.diff,
+      validation: data.validation,
+      baseVersion: ctx.baseVersion,
+      ...(theirsAhead ? { rebased: true } : {}),
+      author: session?.user.email ?? undefined,
+      model: data.model,
+      usage: data.usage,
+    };
+    const v = { ...makeVersion(code, (focus ? `${focusName}: ` : "") + (ctx.body || "Chat change"), issues, scene), meta };
+    const warnings = data.validation.filter((c) => !c.ok && c.detail && c.name === "brand").map((c) => c.detail);
+    const lines = [
+      data.message,
+      warnings.length ? `Heads up: ${warnings.join("; ")}.` : "",
+      `Saved as v${base.versions.length + 1}${theirsAhead ? ", on top of a teammate's newer version" : ""}.`,
+    ].filter(Boolean);
+    await persist({ ...base, versions: [...base.versions, v], draft: undefined, messages: [...base.messages, msg("assistant", lines.join("\n"), { kind: "refined" })] });
+  };
+
+  /** Enhance Prompt: asks for a refined brief of what's in the composer. */
+  const runEnhance = async (avoid?: string[]) => {
+    const prompt = (avoid ? enhance?.original : text)?.trim();
+    if (!prompt || enhancing || busy) return;
+    setEnhancing(true);
+    try {
+      const data = await callEnhance({ project, prompt, intensity, imageCount: images.length, linkCount: extractLinks(prompt).length, avoid });
+      setEnhance({ original: prompt, result: data.result, quality: data.quality, intent: data.intent });
+    } catch (e) {
+      await persist({ ...section, messages: [...section.messages, msg("assistant", e instanceof Error ? e.message : String(e), { kind: "error" })] });
+    } finally {
+      setEnhancing(false);
+    }
+  };
+
+  /** Generates the 3 designs straight from the accepted brief (no separate brief step). */
+  const acceptEnhanced = async (result: EnhanceResult) => {
+    if (busy) return;
+    const original = enhance?.original ?? text;
+    const user = msg("user", original, { images: images.length ? images : undefined, links: extractLinks(original) });
+    const title = section.title.startsWith("Section ") || section.title === "Quick section" || section.title === "Untitled section" ? result.refinedBrief.title : section.title;
+    const accepted = result.suggestions.filter((s) => s.status === "accepted").length;
+    const reply = `Using your enhanced brief${accepted ? ` with ${accepted} of my idea${accepted > 1 ? "s" : ""}` : ""}: ${result.refinedBrief.summary}`;
+    const next: Section = {
+      ...section,
+      title,
+      brief: briefFromEnhanced(result),
+      enhancement: { originalPrompt: original, result, intensity, acceptedAt: Date.now() },
+      spec: { ...section.spec, intensity },
+      messages: [...section.messages, user, msg("assistant", reply, { kind: "text" })],
+    };
+    await persist(next);
+    setEnhance(null);
+    setText("");
+    setImages([]);
+    setBusy("designing");
+    try {
+      await showDesigns(next);
     } catch (e) {
       await persist({ ...next, messages: [...next.messages, msg("assistant", e instanceof Error ? e.message : String(e), { kind: "error" })] });
     } finally {
@@ -546,6 +705,11 @@ export function Workspace({ sectionId }: { sectionId: string }) {
             )}
           </div>
 
+          {allowanceLevel(allowance) !== "ok" && allowanceLevel(allowance) !== "none" && (
+            <div className="border-t border-slate-200 bg-slate-50 px-3 pt-3">
+              <AllowanceNotice allowance={allowance} />
+            </div>
+          )}
           <form
             className="border-t border-slate-200 bg-white p-3"
             onSubmit={(e) => {
@@ -559,6 +723,27 @@ export function Workspace({ sectionId }: { sectionId: string }) {
                 <button type="button" className="underline" onClick={() => setSelected(null)}>
                   Whole section
                 </button>
+              </div>
+            )}
+            {!hasDesign && (
+              <div className="mb-2 flex items-center gap-2" role="radiogroup" aria-label="Creative intensity">
+                <span className="sg-label text-slate-500">Intensity</span>
+                {INTENSITIES.map((lvl) => (
+                  <button
+                    key={lvl.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={intensity === lvl.id}
+                    title={lvl.brief}
+                    onClick={() => setIntensity(lvl.id)}
+                    className={cx(
+                      "rounded border px-2 py-0.5 font-mono text-[11px] uppercase tracking-wider transition",
+                      intensity === lvl.id ? "border-indigo-600 bg-indigo-50 text-indigo-700" : "border-slate-300 text-slate-600 hover:border-slate-400",
+                    )}
+                  >
+                    {lvl.label}
+                  </button>
+                ))}
               </div>
             )}
             {pickerOpen && !offered.length && (
@@ -654,25 +839,46 @@ export function Workspace({ sectionId }: { sectionId: string }) {
               placeholder={placeholder}
               className="w-full resize-none rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
             />
-            <div className="mt-2 flex items-center justify-between">
-              <div>
+            <div className="mt-2 flex flex-wrap items-center justify-between gap-y-2">
+              <div className="flex flex-wrap items-center">
                 <input ref={fileRef} type="file" accept="image/*" multiple className="hidden" onChange={(e) => e.target.files && addFiles(e.target.files)} />
-                <Button type="button" variant="ghost" className="px-2 py-1 text-xs" onClick={() => fileRef.current?.click()} disabled={images.length >= 4}>
+                <Button type="button" variant="ghost" className="whitespace-nowrap px-2 py-1 text-xs" onClick={() => fileRef.current?.click()} disabled={images.length >= 4}>
                   + Images
                 </Button>
                 {project.kind === "project" && (
-                  <Button type="button" variant="ghost" className="px-2 py-1 text-xs" onClick={() => setPickerOpen(!pickerOpen)} aria-expanded={pickerOpen}>
+                  <Button type="button" variant="ghost" className="whitespace-nowrap px-2 py-1 text-xs" onClick={() => setPickerOpen(!pickerOpen)} aria-expanded={pickerOpen}>
                     ◇ Brand elements
                   </Button>
                 )}
               </div>
-              <button
-                type="submit"
-                disabled={!!busy || (!text.trim() && !images.length && !brand.length)}
-                className="f-spark h-9 rounded-lg px-4 text-sm font-bold transition disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                Send
-              </button>
+              <div className="flex shrink-0 items-center gap-2">
+                <label
+                  className="flex cursor-pointer items-center gap-1.5 text-xs text-slate-600"
+                  title="Premium uses Claude Opus for designs and changes. It can give stronger results and costs about twice as much."
+                >
+                  <input type="checkbox" checked={premium} onChange={(e) => setPremiumPref(e.target.checked)} className="accent-amber-700" />
+                  Premium
+                </label>
+                {!hasDesign && (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    className="px-3 py-1.5"
+                    onClick={() => runEnhance()}
+                    disabled={!!busy || enhancing || overAllowance || !text.trim()}
+                    title="Turn your prompt into a structured creative brief you can edit before generating"
+                  >
+                    {enhancing ? "Enhancing…" : "Enhance"}
+                  </Button>
+                )}
+                <button
+                  type="submit"
+                  disabled={!!busy || enhancing || overAllowance || (!text.trim() && !images.length && !brand.length)}
+                  className="f-spark h-9 rounded-lg px-4 text-sm font-bold transition disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {!hasDesign && !section.messages.length ? "Generate" : "Send"}
+                </button>
+              </div>
             </div>
           </form>
         </aside>
@@ -698,13 +904,26 @@ export function Workspace({ sectionId }: { sectionId: string }) {
                     </Button>
                   )}
                   {!!section.brief && (
-                    <Button variant="secondary" onClick={() => send({ action: "regenerate" })} disabled={!!busy}>
+                    <Button variant="secondary" onClick={() => send({ action: "regenerate" })} disabled={!!busy || overAllowance}>
                       3 new options
                     </Button>
                   )}
                 </div>
               </div>
-              {busy === "designing" || (busy === "thinking" && !section.variants.length) ? (
+              {enhance && !busy ? (
+                <EnhanceCard
+                  state={enhance}
+                  busy={enhancing}
+                  onChange={(result) => setEnhance({ ...enhance, result })}
+                  onAccept={() => acceptEnhanced(enhance.result)}
+                  onRegenerate={() => runEnhance(enhance.result.suggestions.map((s) => s.description))}
+                  onRevert={() => {
+                    setText(enhance.original);
+                    setEnhance(null);
+                  }}
+                  onSkip={() => send({ overrideText: enhance.original })}
+                />
+              ) : busy === "designing" || (busy === "thinking" && !section.variants.length) ? (
                 <div className="grid gap-4 xl:grid-cols-3">
                   {partial.map((v) => (
                     <VariantCard key={v.id} variant={v} project={project} section={section} disabled />

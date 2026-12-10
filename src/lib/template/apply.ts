@@ -3,7 +3,7 @@ import { motionsFor } from "../brand/motions";
 import { nodeClass, walk } from "../scene/compile";
 import type { Scene, SceneNode } from "../scene/types";
 import { applyAnimation } from "./presets";
-import type { FieldSlot, FieldValue, FillContent, GroupItem, GroupSlot, IconValue, ImageValue, LinkValue, TemplateSlots, TemplateVersion } from "./types";
+import { fieldKey, type FieldSlot, type FieldValue, type FillContent, type GroupItem, type GroupSlot, type IconValue, type ImageValue, type LinkValue, type TemplateSlots, type TemplateVersion } from "./types";
 
 /** Where an element on screen came from: its template node and its content key. */
 export interface OutputRef {
@@ -45,6 +45,10 @@ function setBackground(n: SceneNode, value: string) {
 const isLeaf = (n: SceneNode) => !n.children?.length;
 
 function setField(n: SceneNode, slot: FieldSlot, value: FieldValue) {
+  if (slot.attr) {
+    if (typeof value === "string") n.attrs = { ...(n.attrs ?? {}), [slot.attr]: value };
+    return;
+  }
   if (slot.kind === "text" && typeof value === "string") {
     if (isLeaf(n)) n.text = value;
     return;
@@ -95,7 +99,8 @@ function setField(n: SceneNode, slot: FieldSlot, value: FieldValue) {
  */
 export function applyContent(tv: Pick<TemplateVersion, "scene" | "slots">, content: FillContent): Applied {
   const { slots } = tv;
-  const fields = new Map(slots.fields.map((f) => [f.node, f]));
+  const fields = new Map<string, FieldSlot[]>();
+  for (const f of slots.fields) fields.set(f.node, [...(fields.get(f.node) ?? []), f]);
   const backgrounds = new Set(slots.backgrounds.map((b) => b.node));
   const containerOf = new Map<string, { group: GroupSlot; index: number }>();
   slots.groups.forEach((g) => g.containers.forEach((c, index) => containerOf.set(c.node, { group: g, index })));
@@ -128,9 +133,10 @@ export function applyContent(tv: Pick<TemplateVersion, "scene" | "slots">, conte
     }
     const path = pathFor(n.id, itemKey);
     refs[out.id] = { node: n.id, path };
-    const slot = fields.get(n.id);
-    const value = content.values[path];
-    if (slot && value !== undefined) setField(out, slot, value);
+    for (const slot of fields.get(n.id) ?? []) {
+      const value = content.values[pathFor(fieldKey(slot), itemKey)];
+      if (value !== undefined) setField(out, slot, value);
+    }
     if (backgrounds.has(n.id) && content.backgrounds[path]) setBackground(out, content.backgrounds[path]);
     const motion = content.brandMotions[path];
     if (out.brand && motion && slots.brandMotions && motionsFor(out.brand.element).some((m) => m.id === motion)) out.brand = { ...out.brand, motion };
@@ -181,6 +187,7 @@ export function templateValue(scene: Scene, slot: FieldSlot): FieldValue {
   });
   const n = node as SceneNode | null;
   if (!n) return slot.kind === "image" ? { src: "", alt: "" } : slot.kind === "link" ? { href: "" } : slot.kind === "icon" ? { svg: "" } : "";
+  if (slot.attr) return n.attrs?.[slot.attr] ?? "";
   switch (slot.kind) {
     case "text":
       return n.text ?? "";
@@ -218,7 +225,7 @@ export const newItemKey = () => `n${Math.random().toString(36).slice(2, 7)}`;
  * over; items are clamped to the new limits. Returns how many values were left behind.
  */
 export function carryOver(content: FillContent, next: TemplateSlots): { content: FillContent; dropped: number } {
-  const fieldIds = new Set(next.fields.map((f) => f.node));
+  const fieldIds = new Set(next.fields.map(fieldKey));
   const groups = new Map(next.groups.map((g) => [g.id, g]));
   const bgs = new Map(next.backgrounds.map((b) => [b.node, b]));
   let dropped = 0;

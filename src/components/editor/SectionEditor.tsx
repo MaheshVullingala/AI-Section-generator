@@ -1,4 +1,5 @@
 "use client";
+import { publishAllowance } from "@/lib/allowance";
 import { authHeaders } from "@/lib/supabase";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { checkSection, fixIssuesInstruction } from "@/lib/check";
@@ -6,7 +7,7 @@ import { compileScene } from "@/lib/scene/compile";
 import { duplicateNode, findNode, findParent, moveNode, removeNode, updateNode } from "@/lib/scene/ops";
 import type { Scene } from "@/lib/scene/types";
 import { uid } from "@/lib/tokens";
-import type { DesignSystem, SavedSection, SectionCode, SectionVersion } from "@/lib/types";
+import type { Allowance, DesignSystem, SavedSection, SectionCode, SectionVersion } from "@/lib/types";
 import { ExportPanel } from "../ExportPanel";
 import { Preview } from "../Preview";
 import { Button, Card, Spinner, Textarea, cx } from "../ui";
@@ -30,6 +31,7 @@ export function makeVersion(code: SectionCode, instruction: string, issues: stri
 async function postJson<T>(url: string, body: unknown): Promise<T> {
   const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json", ...(await authHeaders()) }, body: JSON.stringify(body) });
   const data = await res.json().catch(() => ({}));
+  publishAllowance((data as { allowance?: Allowance }).allowance);
   if (!res.ok) throw new Error((data as { error?: string }).error || `Request failed (${res.status})`);
   return data as T;
 }
@@ -402,6 +404,21 @@ export function SectionEditor({
                   className={cx("w-full rounded-md px-2 py-1.5 text-left text-sm", i === versionIdx ? "bg-indigo-50 text-indigo-800" : "text-slate-700 hover:bg-slate-100")}
                 >
                   <span className="font-medium">v{i + 1}</span> · {v.instruction}
+                  {v.meta && (
+                    <span
+                      className="sg-label ml-1.5 rounded bg-slate-100 px-1 text-slate-500"
+                      title={[
+                        v.meta.edit.intent,
+                        `${v.meta.diff.changed.length} changed, ${v.meta.diff.added.length} added, ${v.meta.diff.removed.length} removed`,
+                        v.meta.edit.viewports.includes("all") ? "" : `Only: ${v.meta.edit.viewports.join(", ")}`,
+                        v.meta.author ? `By ${v.meta.author}` : "",
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    >
+                      {v.meta.edit.category}
+                    </span>
+                  )}
                 </button>
               </li>
             ))}

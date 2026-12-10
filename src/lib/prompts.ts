@@ -1,6 +1,6 @@
 import type { Scene } from "./scene/types";
 import type { DesignSystem, Project, SectionSpec } from "./types";
-import { INTERACTIONS, interactionGuidance } from "./catalog";
+import { INTENSITIES, INTERACTIONS, interactionGuidance } from "./catalog";
 import { tokenVariables } from "./tokens";
 import { brandElement } from "./brand/elements";
 import { brandCatalogForPrompt, brandMotion } from "./brand/motions";
@@ -98,6 +98,11 @@ ${list(vars) || "  (none provided: choose a restrained neutral palette and defin
 ${ds.brandNotes ? `\nBrand notes and rules:\n${ds.brandNotes}` : ""}`;
 }
 
+function intensityLine(spec: SectionSpec): string {
+  const level = INTENSITIES.find((i) => i.id === spec.intensity);
+  return level && level.id !== "balanced" ? `\nCREATIVE INTENSITY: ${level.label}. Apply it on top of the creative direction. ${level.brief}\n` : "";
+}
+
 export function specBlock(spec: SectionSpec, rootClass: string): string {
   const answers = Object.entries(spec.answers)
     .filter(([, v]) => v && v.trim())
@@ -129,6 +134,7 @@ INTERACTIONS
 - You may add one or two further interactions from that guidance if they clearly help this section's goal.
 
 BREAKPOINTS (design for each): ${bps}
+${intensityLine(spec)}
 
 CONSTRAINTS
 - Accessibility target: ${spec.constraints.accessibility}
@@ -149,18 +155,26 @@ export function brandPicksBlock(picks: BrandPick[] | undefined, ds?: DesignSyste
   return `\nBRAND ELEMENTS (the person asked for these: include each one at least once, as a brand node)\n${lines.join("\n")}\n${brandColorsForPrompt(ds)}\n`;
 }
 
-export function variantPrompt(ds: DesignSystem, spec: SectionSpec, direction: { label: string; brief: string }, brand?: BrandPick[]): string {
+/**
+ * The context shared by every design and refinement of a section: the design system
+ * and the brief (plus any brand elements picked). It goes before the cache breakpoint,
+ * so it is billed at the cached rate when it repeats within a few minutes.
+ */
+export function sectionContext(ds: DesignSystem, spec: SectionSpec, brand?: BrandPick[]): string {
   return `${designSystemBlock(ds)}
 
 ${specBlock(spec, "")}
-${brandPicksBlock(brand, ds)}
-CREATIVE DIRECTION: ${direction.label}
+${brandPicksBlock(brand, ds)}`;
+}
+
+export function variantPrompt(direction: { label: string; brief: string }): string {
+  return `CREATIVE DIRECTION: ${direction.label}
 ${direction.brief}
 
 Design this section now as a scene.`;
 }
 
-export function refinePrompt(ds: DesignSystem, spec: SectionSpec, current: Scene, instruction: string, focusNodeId?: string): string {
+export function refinePrompt(current: Scene, instruction: string, focusNodeId?: string): string {
   const focus = focusNodeId
     ? `\nSCOPE\nThe change applies to the node with id "${focusNodeId}" and its children. Do not change anything outside that node unless the request can't be done otherwise.\n`
     : "";
@@ -168,11 +182,7 @@ export function refinePrompt(ds: DesignSystem, spec: SectionSpec, current: Scene
     ? `\n\nThis scene has a customJs script. It runs as the body of function(root, $, $$), where $("node-id") returns a node's element and $$(selector) returns every match inside the section. It also finds elements by the class names in node attrs. Keep the node ids and classes it relies on, and only change customJs when the request needs it.`
     : "";
   const scriptKey = current.customJs ? `, "customJs": "only include this key if customJs changed; give the complete new value"` : "";
-  return `${designSystemBlock(ds)}
-
-${specBlock(spec, "")}
-
-CURRENT SCENE
+  return `CURRENT SCENE
 <scene>${JSON.stringify(current)}</scene>
 ${focus}
 CHANGE REQUEST
@@ -181,7 +191,13 @@ ${instruction}
 Apply the change request to the current scene. Keep node ids stable, keep everything the request does not ask to change, and keep every existing behavior working.${script}
 
 RESPONSE FORMAT FOR CHANGES (use this instead of the format above)
-Return only what changed, so the response stays short:
+First classify the request:
+<edit>{"intent": "what the person wants, in one short sentence", "category": "content | appearance | interaction | structure", "scope": "selected-element | component-group | section", "viewports": ["all"] or the breakpoint names the request is limited to (e.g. ["Mobile"]), "targetNodeIds": ["ids of the nodes you will change"]}</edit>
+- content: headings, descriptions, labels, CTA copy. appearance: typography, spacing, colours, backgrounds, alignment, hierarchy. interaction: click, hover, animation, transitions, interactive states and behaviors. structure: rearranging, adding or removing elements, layout, mobile composition.
+- Use viewports only when the person names screen sizes ("on mobile", "on desktop"). Then change only styles: the effective style at every other breakpoint must stay exactly as it is (styles cascade mobile-first: base, then each min-width override in style.responsive up to that width). For example, to stack a row on Mobile only, set the new value in base and set the current value in the next breakpoint's override.
+- If the request is genuinely ambiguous (you can't tell which element it means and a guess could change the wrong thing), reply with only the <edit> tag and <question>one short, specific question</question>, and no patch. Don't ask when a sensible reading exists.
+
+Then return only what changed, so the response stays short:
 <rationale>One or two sentences on what you changed.</rationale>
 <patch>{"nodes": [ ...each changed node as a complete node object, including all of its children... ], "customCss": "only include this key if customCss changed; give the complete new value"${scriptKey}}</patch>
 
