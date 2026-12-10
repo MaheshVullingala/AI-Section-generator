@@ -38,7 +38,7 @@ export function ReviewQueue() {
         </p>
       ) : reviewed.length === 0 ? (
         <Card>
-          <p className="text-slate-700">Nothing to review yet. Open a section you designed with Claude and click Send for review.</p>
+          <p className="text-slate-700">Nothing to review yet. Open a section you designed with Ideaforge and click Send for review.</p>
         </Card>
       ) : (
         <ul className="divide-y divide-slate-200 rounded-2xl border border-slate-200 bg-white">
