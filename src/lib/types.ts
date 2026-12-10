@@ -3,6 +3,8 @@ import type { EnhanceRecord } from "./refine/brief";
 import type { EditMeta } from "./refine/edit";
 import type { Scene } from "./scene/types";
 import type { InteractiveImage } from "./interactive/types";
+import type { PdfDoc } from "./pdf/types";
+import type { PdfTemplate } from "./pdf/templates";
 import type { SectionReview } from "./template/types";
 
 export interface Breakpoint {
@@ -128,6 +130,8 @@ export interface Project {
   businessDescription: string;
   designSystem: DesignSystem;
   defaults: ProjectDefaults;
+  /** PDF templates made for this project (the built-in ones aren't stored). */
+  pdfTemplates?: PdfTemplate[];
   createdAt: number;
   updatedAt: number;
 }
@@ -172,6 +176,8 @@ export interface Section extends SavedSection {
   review?: SectionReview;
   /** Set when the section was made in the Image studio's Interactive images tab; it is edited there. */
   interactive?: InteractiveImage;
+  /** Set when the section was converted from a PDF on the PDF to HTML page; it is edited there. */
+  pdf?: { doc: PdfDoc; template: PdfTemplate };
   /** The Enhance Prompt result the person accepted, kept so the brief can be traced back to their words. */
   enhancement?: EnhanceRecord;
 }
