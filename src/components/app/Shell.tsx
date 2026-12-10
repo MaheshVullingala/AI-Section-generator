@@ -36,10 +36,12 @@ export function Shell({
         { href: "/templates", label: "Templates" },
         { href: "/review", label: "Review" },
         { href: "/brand", label: "Brand library" },
+        { href: "/thumbnails", label: "Thumbnails" },
       ]
     : [
         { href: "/templates", label: "Templates" },
         { href: "/templates?tab=mine", label: "My sections" },
+        { href: "/thumbnails", label: "Thumbnails" },
       ];
   const isOn = (href: string) => (href === "/" ? path === "/" : path.startsWith(href.split("?")[0]));
   return (
