@@ -37,7 +37,7 @@ export async function authorize(request: Request, opts: { admin?: boolean } = {}
   if (member !== true) return { denied: Response.json({ error: "Your account doesn't have access to Ideaforge." }, { status: 403 }) };
   if (opts.admin) {
     const { data: admin } = await client.schema("section_gen").rpc("is_admin");
-    if (admin !== true) return { denied: Response.json({ error: "Only admins can design with Claude. Pick an approved template instead." }, { status: 403 }) };
+    if (admin !== true) return { denied: Response.json({ error: "Only admins can design with Ideaforge. Pick an approved template instead." }, { status: 403 }) };
   }
   return { member: { db: client, email: user.user.email ?? "" } };
 }

@@ -2,7 +2,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { usePathname } from "next/navigation";
-import { cx, Logo } from "../ui";
+import { cx, Logo, Wordmark } from "../ui";
 import { ThemeSwitch } from "./ThemeSwitch";
 import { AccountMenu, useRole } from "./AuthGate";
 import { UsageMeter } from "./Usage";
@@ -57,10 +57,11 @@ export function Shell({
         <div className={cx("mx-auto flex min-h-16 flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2 sm:px-6", !wide && "max-w-[1360px]")}>
           <Link
             href={isAdmin ? "/" : "/templates"}
-            className={cx("flex items-center gap-2.5 font-display text-[19px] font-extrabold tracking-tight", hero ? "text-[var(--f-hero-ink)]" : "text-slate-900")}
+            aria-label="Ideaforge home"
+            className={cx("flex items-center gap-2.5 text-[20px]", hero ? "text-[var(--f-hero-ink)]" : "text-slate-900")}
           >
-            <Logo size={26} />
-            Ideaforge
+            <Logo size={28} />
+            <Wordmark />
           </Link>
           {crumbs?.length ? (
             <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-2 text-sm">

@@ -2,7 +2,7 @@
 import type { Session } from "@supabase/supabase-js";
 import { createContext, useContext, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { sg, supabase } from "@/lib/supabase";
-import { Logo } from "../ui";
+import { Logo, Wordmark } from "../ui";
 
 type Access = "loading" | "signed-out" | "no-access" | "ok";
 const SessionContext = createContext<Session | null>(null);
@@ -96,9 +96,9 @@ function Centered({ title, children }: { title: string; children: ReactNode }) {
   return (
     <div className="f-hero relative grid min-h-screen place-items-center px-4">
       <div className="relative z-10 w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-6 shadow-[var(--f-shadow-lg)]">
-        <div className="mb-5 flex items-center gap-2.5 font-display text-lg font-extrabold text-slate-900">
-          <Logo size={26} />
-          Ideaforge
+        <div className="mb-5 flex items-center gap-2.5 text-xl text-slate-900">
+          <Logo size={30} />
+          <Wordmark />
         </div>
         <p className="sg-label -mt-3 mb-5">Ideas forged into experiences</p>
         <h1 className="mb-2 text-lg font-semibold text-slate-900">{title}</h1>

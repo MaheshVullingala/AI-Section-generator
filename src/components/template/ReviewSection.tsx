@@ -246,13 +246,13 @@ export function ReviewSection({ sectionId }: { sectionId: string }) {
 
             <Card className="space-y-2 p-4">
               <div className="flex items-center justify-between gap-2">
-                <h2 className="font-semibold text-slate-900">Claude&apos;s check</h2>
+                <h2 className="font-semibold text-slate-900">Ideaforge&apos;s check</h2>
                 <Button variant="ghost" className="px-2 py-1 text-[11px]" disabled={claude === "busy"} onClick={askClaude}>
-                  {claude === "busy" ? <Spinner /> : null} {review.claudeChecked ? "Ask again" : "Ask Claude"}
+                  {claude === "busy" ? <Spinner /> : null} {review.claudeChecked ? "Ask again" : "Ask Ideaforge"}
                 </Button>
               </div>
               {claude === "busy" ? (
-                <p className="text-sm text-slate-600">Claude is naming the fields, setting text limits and looking for risks…</p>
+                <p className="text-sm text-slate-600">Ideaforge is naming the fields, setting text limits and looking for risks…</p>
               ) : claude === "error" ? (
                 <p className="text-sm text-red-700">{claudeError} The automatic draft below still works.</p>
               ) : review.notes?.length ? (

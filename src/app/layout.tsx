@@ -23,7 +23,7 @@ const manrope = Manrope({
 
 export const metadata: Metadata = {
   title: "Ideaforge · Ideas forged into experiences",
-  description: "Generate interactive website sections from your design system with Claude.",
+  description: "Generate interactive website sections from your design system with Ideaforge.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

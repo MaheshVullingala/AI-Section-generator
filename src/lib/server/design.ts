@@ -169,7 +169,7 @@ export async function refineDesign(opts: {
       continue;
     }
     if (!diffSize(diff)) {
-      lastError = new Error("Claude didn't change anything. Try describing the change differently.");
+      lastError = new Error("Ideaforge didn't change anything. Try describing the change differently.");
       feedback = "\n\nYOUR PREVIOUS ATTEMPT CHANGED NOTHING. Make the requested change.";
       continue;
     }

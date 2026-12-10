@@ -186,9 +186,9 @@ export function InteractiveStudio() {
         body: JSON.stringify({ image: dataUrl, width: size.w, height: size.h, note }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error ?? "Claude couldn't read the image.");
+      if (!res.ok) throw new Error(data.error ?? "Ideaforge couldn't read the image.");
       const regions = cleanRegions(data.regions);
-      if (!regions.length) throw new Error("Claude didn't find any parts. Draw them on the image instead.");
+      if (!regions.length) throw new Error("Ideaforge didn't find any parts. Draw them on the image instead.");
       setCfg((c) =>
         c
           ? {
@@ -375,7 +375,7 @@ export function InteractiveStudio() {
   if (!isAdmin) {
     return (
       <Card className="grid min-h-60 place-items-center text-center">
-        <p className="max-w-md text-sm text-slate-600">Interactive images are made by admins, since they use Claude. Ask an admin to make one, or pick an approved template.</p>
+        <p className="max-w-md text-sm text-slate-600">Interactive images are made by admins, since they use AI credits. Ask an admin to make one, or pick an approved template.</p>
       </Card>
     );
   }
@@ -386,7 +386,7 @@ export function InteractiveStudio() {
   return (
     <div className="space-y-5">
       <p className="text-slate-600">
-        Upload a diagram, product shot or illustration. Claude finds its parts; you pick how they react and move, then save it as a section or export the code.
+        Upload a diagram, product shot or illustration. Ideaforge finds its parts; you pick how they react and move, then save it as a section or export the code.
       </p>
       {error && (
         <div role="alert" className="flex items-start justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
@@ -429,12 +429,12 @@ export function InteractiveStudio() {
         <>
           <Card className="flex flex-wrap items-end gap-3 p-4">
             <div className="min-w-[220px] flex-1">
-              <Field label="What is this image? (optional)" help="Helps Claude name the parts, e.g. “our AI stack: agents on top, platform below”.">
+              <Field label="What is this image? (optional)" help="Helps Ideaforge name the parts, e.g. “our AI stack: agents on top, platform below”.">
                 <Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="A sentence of context" />
               </Field>
             </div>
             <Button onClick={findParts} disabled={busy !== null}>
-              {busy === "claude" ? <Spinner /> : null} {cfg.regions.length ? "Find parts again" : "Find parts with Claude"}
+              {busy === "claude" ? <Spinner /> : null} {cfg.regions.length ? "Find parts again" : "Find parts with Ideaforge"}
             </Button>
             <Button variant="secondary" onClick={() => inputRef.current?.click()} disabled={busy !== null}>
               Replace image
@@ -519,7 +519,7 @@ export function InteractiveStudio() {
               {panel === "parts" && (
                 <div className="space-y-3">
                   {cfg.regions.length === 0 ? (
-                    <p className="text-sm text-slate-600">No parts yet. Use “Find parts with Claude”, or drag on the image to draw them yourself.</p>
+                    <p className="text-sm text-slate-600">No parts yet. Use “Find parts with Ideaforge”, or drag on the image to draw them yourself.</p>
                   ) : (
                     <ol className="max-h-56 space-y-1 overflow-auto pr-1">
                       {cfg.regions.map((r, i) => (

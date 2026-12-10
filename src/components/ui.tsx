@@ -1,4 +1,5 @@
 "use client";
+import { useId } from "react";
 import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode, SelectHTMLAttributes, TextareaHTMLAttributes } from "react";
 
 const cx = (...c: (string | false | undefined)[]) => c.filter(Boolean).join(" ");
@@ -75,9 +76,46 @@ export function Waveform({ className }: { className?: string }) {
   );
 }
 
-/** Ideaforge mark: an isometric cube in the theme's colours. */
-export function Logo({ size = 24, tone = 3 }: { size?: number; tone?: 1 | 2 | 3 }) {
-  return <Cube size={size} tone={tone} />;
+/** Four-point spark path centred on (cx, cy) with radius r, in the 64-unit logo grid. */
+function sparkPath(cx: number, cy: number, r: number) {
+  const k = r * 0.22;
+  return `M${cx} ${cy - r}C${cx + k} ${cy - k} ${cx + k} ${cy - k} ${cx + r} ${cy}C${cx + k} ${cy + k} ${cx + k} ${cy + k} ${cx} ${cy + r}C${cx - k} ${cy + k} ${cx - k} ${cy + k} ${cx - r} ${cy}C${cx - k} ${cy - k} ${cx - k} ${cy - k} ${cx} ${cy - r}Z`;
+}
+
+/**
+ * Ideaforge mark: the letters i and f joined by one crossbar on a rounded tile,
+ * with a spark as the dot of the i. The tile uses the active theme's gradient.
+ * The same artwork is in src/app/icon.svg (favicon), with Cadence Cool colours.
+ */
+export function Logo({ size = 24, className }: { size?: number; className?: string }) {
+  const id = `if-${useId().replace(/:/g, "")}`;
+  return (
+    <svg width={size} height={size} viewBox="0 0 64 64" className={className} aria-hidden>
+      <defs>
+        <linearGradient id={id} x1="0" y1="1" x2="1" y2="0">
+          <stop offset="0" style={{ stopColor: "var(--f-g1)" }} />
+          <stop offset="1" style={{ stopColor: "var(--f-g2)" }} />
+        </linearGradient>
+      </defs>
+      <rect x="2" y="2" width="60" height="60" rx="15" fill={`url(#${id})`} />
+      <g fill="#fff">
+        <rect x="17" y="27" width="8" height="23" rx="2" />
+        <path d="M33 50V22c0-6 4-10 10-10h4v8h-3c-2 0-3 1-3 3v27z" />
+        <rect x="13" y="27" width="34" height="7" rx="2" />
+        <path d={sparkPath(21, 17, 6)} />
+      </g>
+    </svg>
+  );
+}
+
+/** "Ideaforge" set as the logo wordmark: Idea in medium weight, forge in extra bold. */
+export function Wordmark({ className }: { className?: string }) {
+  return (
+    <span className={cx("font-display tracking-tight", className)}>
+      <span className="font-medium">Idea</span>
+      <span className="font-extrabold">forge</span>
+    </span>
+  );
 }
 
 /** One isometric brand cube. Tones 1 to 3 follow the active theme's cube colours. */
