@@ -33,8 +33,8 @@ export async function checkAllowance(member: Member): Promise<{ denied: Response
       denied: Response.json(
         {
           error: pending
-            ? "You've used this month's Claude allowance. Your request for more is waiting for an admin."
-            : "You've used this month's Claude allowance. Ask an admin for more to keep going.",
+            ? "You've used this month's Ideaforge allowance. Your request for more is waiting for an admin."
+            : "You've used this month's Ideaforge allowance. Ask an admin for more to keep going.",
           code: "allowance_exceeded",
           allowance,
         },

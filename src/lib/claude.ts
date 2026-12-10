@@ -174,7 +174,7 @@ async function run(opts: Parameters<typeof complete>[0]): Promise<string> {
     const usage = logUsage(turn ? `${opts.label} (turn ${turn + 1})` : opts.label, message, (Date.now() - started) / 1000);
     opts.onUsage?.(usage, opts.label);
     if (message.stop_reason === "refusal") {
-      throw new ClaudeRefusal("Claude declined this request. Try rephrasing it.");
+      throw new ClaudeRefusal("Ideaforge declined this request. Try rephrasing it.");
     }
     for (const block of message.content) {
       if (block.type === "text") text += block.text;
@@ -214,7 +214,7 @@ export function parseRefineResponse(text: string, current: Scene): { rationale: 
   const { scene, applied } = applyNodePatches(current, nodes);
   const cssChanged = typeof patch.customCss === "string";
   const jsChanged = typeof patch.customJs === "string";
-  if (!applied && !cssChanged && !jsChanged) throw new Error("Claude's change didn't match any element in the design. Try rephrasing it.");
+  if (!applied && !cssChanged && !jsChanged) throw new Error("Ideaforge's change didn't match any element in the design. Try rephrasing it.");
   const merged = normalizeScene({
     ...scene,
     customCss: cssChanged ? patch.customCss : scene.customCss,
@@ -229,13 +229,13 @@ export function errorMessage(err: unknown): { message: string; status: number } 
     return { message: "The Anthropic API key is missing or invalid. Set ANTHROPIC_API_KEY on the server.", status: 500 };
   if (err instanceof Anthropic.RateLimitError) return { message: "Rate limited by the Anthropic API. Try again in a minute.", status: 429 };
   if (err instanceof Anthropic.APIConnectionTimeoutError)
-    return { message: "Claude didn't respond in time. Check this computer can reach api.anthropic.com (VPN or proxy), then try again.", status: 504 };
+    return { message: "Ideaforge didn't respond in time. Check this computer can reach api.anthropic.com (VPN or proxy), then try again.", status: 504 };
   if (err instanceof Anthropic.APIConnectionError)
     return { message: "Couldn't reach the Anthropic API. Check your internet connection, VPN or proxy, then try again.", status: 502 };
   if (err instanceof Anthropic.APIError) return { message: `Anthropic API error (${err.status}): ${err.message}`, status: 502 };
   if (err instanceof Error && /authentication method/i.test(err.message))
     return { message: "No Anthropic API key found. Add ANTHROPIC_API_KEY to .env.local (or your Vercel project settings) and restart.", status: 500 };
-  if (err instanceof SyntaxError) return { message: "Claude returned a design that couldn't be read. Please try again.", status: 502 };
+  if (err instanceof SyntaxError) return { message: "Ideaforge returned a design that couldn't be read. Please try again.", status: 502 };
   if (err instanceof Error) return { message: err.message, status: 500 };
   return { message: "Unknown error", status: 500 };
 }

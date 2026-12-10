@@ -173,7 +173,7 @@ export function UsageDashboard() {
   return (
     <Shell crumbs={[{ label: "Usage" }]}>
       <div className="space-y-10">
-        <Section title="Your Claude usage this month">
+        <Section title="Your Ideaforge usage this month">
           <Card className="space-y-3">
             <div className="flex flex-wrap items-baseline gap-x-6 gap-y-1">
               <p className="font-display text-3xl font-semibold tabular-nums text-slate-900">
@@ -192,7 +192,7 @@ export function UsageDashboard() {
               me.pending_usd > 0 && <p className="text-xs text-amber-700">Your request for {usd(me.pending_usd)} more is waiting for an admin.</p>
             )}
             <p className="text-xs text-slate-500">
-              Costs are estimates from the token counts Claude returns, at Anthropic&apos;s standard prices. Ticking Premium (Opus) costs about twice as much as a normal request.
+              Costs are estimates from the token counts each request returns, at Anthropic&apos;s standard prices. Ticking Premium (Opus) costs about twice as much as a normal request.
             </p>
           </Card>
           {!!mine.length && (
@@ -411,7 +411,7 @@ function AdminDashboard({ month, onChange }: { month: string; onChange: () => vo
               String(p.calls),
             ];
           })}
-          empty="Nobody has used Claude this month."
+          empty="Nobody has used Ideaforge this month."
         />
         <AddPerson roles={roles} onAdd={(email, role) => run(() => sg().from("user_roles").upsert({ email, role }))} />
         <p className="text-xs text-slate-500">People not listed here are Creators. Access to Ideaforge itself is still set by the access list (allowed emails).</p>

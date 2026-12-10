@@ -247,8 +247,8 @@ export function SectionEditor({
         {!scene && (
           <p className="rounded-md bg-slate-100 px-3 py-2 text-sm text-slate-600">
             {"interactive" in section && section.interactive
-              ? "This is an interactive image. Change its parts, effects and motion with Edit in Image studio at the top; a Claude refinement here would replace it with a regular design."
-              : "This version was made before the visual editor, so it can only be refined with Claude. Any refinement creates an editable version."}
+              ? "This is an interactive image. Change its parts, effects and motion with Edit in Image studio at the top; an Ideaforge refinement here would replace it with a regular design."
+              : "This version was made before the visual editor, so it can only be refined with Ideaforge. Any refinement creates an editable version."}
           </p>
         )}
         {scene && (
@@ -285,7 +285,7 @@ export function SectionEditor({
           <Card className="space-y-3">
             <Issues issues={issues} />
             <Button variant="secondary" className="w-full" disabled={busy || !scene} onClick={() => askClaude(fixIssuesInstruction(issues))}>
-              {busy && <Spinner />} Fix these with Claude
+              {busy && <Spinner />} Fix these with Ideaforge
             </Button>
           </Card>
         )}
@@ -295,7 +295,7 @@ export function SectionEditor({
           {(
             [
               ["design", "Design"],
-              ["refine", "Refine with Claude"],
+              ["refine", "Refine with Ideaforge"],
             ] as const
           ).map(([p, label]) => (
             <button
