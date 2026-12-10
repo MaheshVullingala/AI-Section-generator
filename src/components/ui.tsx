@@ -75,7 +75,7 @@ export function Waveform({ className }: { className?: string }) {
   );
 }
 
-/** Forma mark: an isometric cube in the theme's colours. */
+/** Ideaforge mark: an isometric cube in the theme's colours. */
 export function Logo({ size = 24, tone = 3 }: { size?: number; tone?: 1 | 2 | 3 }) {
   return <Cube size={size} tone={tone} />;
 }

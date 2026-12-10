@@ -22,7 +22,7 @@ const manrope = Manrope({
 });
 
 export const metadata: Metadata = {
-  title: "Forma · Ideas into Experiences",
+  title: "Ideaforge · Ideas forged into experiences",
   description: "Generate interactive website sections from your design system with Claude.",
 };
 

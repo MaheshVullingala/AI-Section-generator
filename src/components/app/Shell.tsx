@@ -56,7 +56,7 @@ export function Shell({
             className={cx("flex items-center gap-2.5 font-display text-[19px] font-extrabold tracking-tight", hero ? "text-[var(--f-hero-ink)]" : "text-slate-900")}
           >
             <Logo size={26} />
-            Forma
+            Ideaforge
           </Link>
           {crumbs?.length ? (
             <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-2 text-sm">
