@@ -477,6 +477,11 @@ export function Workspace({ sectionId }: { sectionId: string }) {
       ]}
       actions={
         <>
+        {section.interactive && (
+          <Link href={`/images?tab=interactive&section=${section.id}`} className="rounded-full bg-indigo-50 px-3 py-1.5 text-sm font-semibold text-indigo-700 hover:bg-indigo-100">
+            Edit in Image studio
+          </Link>
+        )}
         {hasDesign && <ReviewAction section={section} onSend={async (note) => {
           try {
             await persist(submitForReview(section, project, role.email || "admin", note));
