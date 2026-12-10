@@ -116,7 +116,7 @@ export function BrandLibrary() {
         </p>
       </div>
 
-      <div className="sticky top-14 z-10 mb-6 flex flex-wrap items-start gap-x-6 gap-y-3 rounded-md border border-slate-200 bg-white/95 p-4 backdrop-blur">
+      <div className="sticky top-14 z-10 mb-6 flex flex-wrap items-start gap-x-6 gap-y-3 rounded-2xl border border-slate-200 bg-white/95 p-4 backdrop-blur">
         <label className="space-y-1 text-xs font-medium text-slate-700">
           <span className="block">Colours from</span>
           <Select
@@ -183,7 +183,7 @@ export function BrandLibrary() {
                 const k = favKey(el.id, m.id);
                 const fav = favs.includes(k);
                 return (
-                  <div key={m.id} className="sg-lock group flex flex-col overflow-hidden rounded-md border border-slate-200 bg-white">
+                  <div key={m.id} className="sg-lock group flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white">
                     <button type="button" onClick={() => setOpen({ el, motion: m })} className="block text-left focus-visible:outline-2 focus-visible:outline-indigo-500" aria-label={`Open ${el.name}, motion ${m.letter} ${m.label}`}>
                       <BrandThumb element={el.id} motion={m.id} colors={colors} background={BG[bg]} className="h-56 w-full" />
                     </button>
@@ -270,7 +270,7 @@ function Detail({
   // Portalled to the body so the page header can't sit on top of it.
   return createPortal(
     <div className="fixed inset-0 z-50 grid place-items-center bg-black/60 p-4" onClick={onClose}>
-      <div role="dialog" aria-modal="true" aria-labelledby="bd-title" className="grid max-h-[92vh] w-full max-w-5xl gap-0 overflow-auto rounded-md border border-slate-200 bg-white md:grid-cols-[1fr_320px]" onClick={(e) => e.stopPropagation()}>
+      <div role="dialog" aria-modal="true" aria-labelledby="bd-title" className="grid max-h-[92vh] w-full max-w-5xl gap-0 overflow-auto rounded-2xl border border-slate-200 bg-white md:grid-cols-[1fr_320px]" onClick={(e) => e.stopPropagation()}>
         <BrandThumb key={replay} element={el.id} motion={motion.id} colors={colors} background={background} className="h-[60vh] min-h-72 w-full" />
         <div className="flex flex-col gap-4 p-5">
           <div className="flex items-start justify-between gap-2">

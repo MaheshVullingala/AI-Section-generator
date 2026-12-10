@@ -1,6 +1,6 @@
-# Forma
+# Ideaforge
 
-_Ideas into Experiences._
+_Ideas forged into experiences._
 
 An internal tool for designing interactive website sections with Claude. Load your design system, brief the section, get three different designs, refine the one you like, preview it at your own breakpoints, then copy the code or download it as HTML for any website or CMS.
 
@@ -79,7 +79,7 @@ Projects and sections go through the `Store` interface in `src/lib/storage.ts`.
 
 There are two roles. **Admins** (rows in `section_gen.user_roles` with `role = 'admin'`) design sections with Claude, review them and publish them as templates. Everyone else on the access list is a **user**: they only see the template gallery and their own sections, and they never call Claude. Admins can use **View as user** in the header to see the app the way users do.
 
-1. **Send for review.** In a section's workspace, an admin clicks *Send for review*. Forma drafts which parts are editable: text (with a character limit), images, icons, links and buttons, repeatable items (tabs and their panels stay paired, plus cards, hexagons, list items), the section background and the animation styles. Claude then renames the fields, tightens the limits and notes risks, such as a custom script that assumes a fixed number of items.
+1. **Send for review.** In a section's workspace, an admin clicks *Send for review*. Ideaforge drafts which parts are editable: text (with a character limit), images, icons, links and buttons, repeatable items (tabs and their panels stay paired, plus cards, hexagons, list items), the section background and the animation styles. Claude then renames the fields, tightens the limits and notes risks, such as a custom script that assumes a fixed number of items.
 2. **Review** (`/review`). The reviewer adjusts the editable parts, picks which design-system backgrounds and animation styles users may choose, tests the template as a user, ticks the checklist and approves. Approving publishes a template (`section_gen.templates`). Sending the section again later publishes a new version of the same template.
 3. **Fill** (`/templates`, `/f/[id]`). A user picks a template and edits the content in a form or by typing over text in the preview. They can add, remove, duplicate and reorder repeatable items within the limits, then export or copy the code. Layout and styles stay locked. A filled section stays on the template version it started from; when a newer version is approved, the user sees *Update available*, previews it and accepts it, and their content carries over.
 

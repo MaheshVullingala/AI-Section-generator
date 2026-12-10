@@ -3,7 +3,6 @@ import type { Session } from "@supabase/supabase-js";
 import { createContext, useContext, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { sg, supabase } from "@/lib/supabase";
 import { Logo } from "../ui";
-import { Traces } from "./Shell";
 
 type Access = "loading" | "signed-out" | "no-access" | "ok";
 const SessionContext = createContext<Session | null>(null);
@@ -78,7 +77,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
     return (
       <Centered title="No access yet">
         <p className="text-sm text-slate-600">
-          You&apos;re signed in as <strong>{session?.user.email}</strong>, but this account isn&apos;t on Forma&apos;s access list. Ask Mahesh to add you.
+          You&apos;re signed in as <strong>{session?.user.email}</strong>, but this account isn&apos;t on Ideaforge&apos;s access list. Ask Mahesh to add you.
         </p>
         <button className="mt-4 text-sm font-medium text-indigo-600 hover:underline" onClick={() => supabase!.auth.signOut()}>
           Sign in with another account
@@ -95,14 +94,13 @@ export function AuthGate({ children }: { children: ReactNode }) {
 
 function Centered({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <div className="relative grid min-h-screen place-items-center bg-slate-50 px-4">
-      <Traces />
-      <div className="sg-lock relative z-10 w-full max-w-sm rounded-md border border-slate-200 bg-white p-6">
-        <div className="mb-5 flex items-center gap-2.5 font-display font-bold uppercase tracking-wider text-slate-900">
-          <Logo />
-          Forma
+    <div className="f-hero relative grid min-h-screen place-items-center px-4">
+      <div className="relative z-10 w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-6 shadow-[var(--f-shadow-lg)]">
+        <div className="mb-5 flex items-center gap-2.5 font-display text-lg font-extrabold text-slate-900">
+          <Logo size={26} />
+          Ideaforge
         </div>
-        <p className="sg-label -mt-3 mb-5">Ideas into Experiences</p>
+        <p className="sg-label -mt-3 mb-5">Ideas forged into experiences</p>
         <h1 className="mb-2 text-lg font-semibold text-slate-900">{title}</h1>
         {children}
       </div>
@@ -165,7 +163,7 @@ function SignIn() {
           </label>
         )}
         {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
-        <button disabled={busy} className="sg-glow w-full rounded bg-indigo-600 px-3 py-2 font-mono text-xs font-medium uppercase tracking-wider text-white hover:bg-indigo-500 disabled:opacity-60">
+        <button disabled={busy} className="f-spark w-full rounded-lg px-3 py-2.5 text-sm font-bold disabled:opacity-60">
           {busy ? "Signing in…" : mode === "password" ? "Sign in" : "Email me a sign-in link"}
         </button>
       </form>
@@ -184,19 +182,19 @@ export function AccountMenu() {
   const role = useRole();
   const toggle = role.realAdmin ? (
     <button
-      className={`rounded px-2 py-1 font-medium uppercase tracking-wider ${role.viewAsUser ? "bg-amber-100 text-amber-800" : "text-slate-600 hover:bg-slate-100 hover:text-indigo-600"}`}
-      title="See Forma the way users do: templates and their own sections only"
+      className={`rounded-full px-2.5 py-1 font-medium ${role.viewAsUser ? "bg-amber-100 text-amber-800" : "hover:bg-[color-mix(in_srgb,currentColor_12%,transparent)]"}`}
+      title="See Ideaforge the way users do: templates and their own sections only"
       onClick={() => role.setViewAsUser(!role.viewAsUser)}
     >
       {role.viewAsUser ? "Viewing as user · back to admin" : "View as user"}
     </button>
   ) : null;
-  if (!supabase || !session) return toggle ? <div className="flex items-center border-l border-slate-200 pl-3 font-mono text-[11px]">{toggle}</div> : null;
+  if (!supabase || !session) return toggle ? <div className="flex items-center text-xs">{toggle}</div> : null;
   return (
-    <div className="flex items-center gap-2 border-l border-slate-200 pl-3 font-mono text-[11px] text-slate-500">
+    <div className="flex items-center gap-1.5 text-xs">
       {toggle}
-      <span className="hidden max-w-40 truncate sm:inline">{session.user.email}</span>
-      <button className="rounded px-2 py-1 font-medium uppercase tracking-wider text-slate-700 hover:bg-slate-100 hover:text-indigo-600" onClick={() => supabase!.auth.signOut()}>
+      <span className="hidden max-w-40 truncate opacity-75 xl:inline">{session.user.email}</span>
+      <button className="rounded-full px-2.5 py-1 font-medium hover:bg-[color-mix(in_srgb,currentColor_12%,transparent)]" onClick={() => supabase!.auth.signOut()}>
         Sign out
       </button>
     </div>

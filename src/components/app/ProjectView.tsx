@@ -57,7 +57,7 @@ export function ProjectView({ projectId }: { projectId: string }) {
       crumbs={[{ label: project.name }]}
       actions={
         <>
-          <Link href={`/p/${project.id}/settings`} className="rounded px-3 py-2 font-mono text-xs uppercase tracking-wider text-slate-700 hover:bg-slate-100 hover:text-indigo-600">
+          <Link href={`/p/${project.id}/settings`} className="rounded px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100 hover:text-indigo-600">
             Design system & settings
           </Link>
           <Button onClick={create}>New section</Button>
@@ -102,7 +102,7 @@ export function ProjectView({ projectId }: { projectId: string }) {
           {shown.map((s) => {
             const v = s.versions[s.versions.length - 1];
             return (
-              <div key={s.id} className="sg-lock group flex flex-col rounded-md border border-slate-200 bg-white transition hover:border-slate-300">
+              <div key={s.id} className="sg-lock group flex flex-col rounded-2xl border border-slate-200 bg-white transition hover:border-slate-300">
                 <Link href={`/s/${s.id}`} className="block rounded-t-md focus-visible:outline-2 focus-visible:outline-indigo-500" aria-label={`Open ${s.title}`}>
                   <div className="pointer-events-none h-48 overflow-hidden rounded-t-md border-b border-slate-200 bg-slate-50 p-2">
                     {v ? (

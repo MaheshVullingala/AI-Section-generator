@@ -90,6 +90,8 @@ export function SectionEditor({
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [mode, setMode] = useState<"edit" | "interact">("edit");
   const [panel, setPanel] = useState<"design" | "refine">("design");
+  /** Which half of the side panel shows: the selected element, or the layer tree. */
+  const [side, setSide] = useState<"design" | "layers">("design");
   const [instruction, setInstruction] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -201,6 +203,7 @@ export function SectionEditor({
   const onSelect = useCallback((id: string) => {
     setSelectedId(id);
     setPanel("design");
+    setSide("design");
   }, []);
   const editorBinding = useMemo(() => ({ selectedId, onSelect }), [selectedId, onSelect]);
 
@@ -212,46 +215,25 @@ export function SectionEditor({
   };
 
   const modeToggle = scene ? (
-    <div className="mr-2 inline-flex rounded-md border border-slate-300 bg-white p-0.5" role="group" aria-label="Preview mode">
+    <div className="mr-2 inline-flex rounded-lg bg-slate-100 p-0.5" role="group" aria-label="Preview mode">
       {(["edit", "interact"] as const).map((m) => (
         <button
           key={m}
           type="button"
           aria-pressed={mode === m}
           onClick={() => setMode(m)}
-          className={cx("rounded px-2.5 py-1 text-sm", mode === m ? "bg-indigo-600 text-white" : "text-slate-700")}
+          className={cx("rounded-md px-3 py-1 text-sm font-medium", mode === m ? "bg-white text-slate-900 shadow-sm" : "text-slate-600 hover:text-slate-900")}
         >
-          {m === "edit" ? "Select & edit" : "Try it"}
+          {m === "edit" ? "Edit" : "Preview"}
         </button>
       ))}
     </div>
   ) : null;
 
   return (
-    <div className="grid gap-6 xl:grid-cols-[1fr_380px]">
+    <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_340px]">
       <div className="min-w-0 space-y-4">
         {error && <p className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
-        {scene && (
-          <div className="flex flex-wrap items-center gap-2 text-sm">
-            <Button variant="secondary" className="px-2.5 py-1" onClick={undo} disabled={!history.length}>
-              Undo
-            </Button>
-            <Button variant="secondary" className="px-2.5 py-1" onClick={redo} disabled={!future.length}>
-              Redo
-            </Button>
-            {dirty && (
-              <>
-                <span className="text-amber-700" title="Your edits are kept as a draft until you save them as a version.">Draft (kept)</span>
-                <Button className="px-2.5 py-1" onClick={() => commit(scene, "Manual edits")}>
-                  Save as new version
-                </Button>
-                <Button variant="ghost" className="px-2.5 py-1" onClick={() => switchVersion(versionIdx)}>
-                  Discard
-                </Button>
-              </>
-            )}
-          </div>
-        )}
         <Preview
           code={mode === "edit" && editorCode ? editorCode : code}
           designSystem={designSystem}
@@ -264,6 +246,32 @@ export function SectionEditor({
           <p className="rounded-md bg-slate-100 px-3 py-2 text-sm text-slate-600">
             This version was made before the visual editor, so it can only be refined with Claude. Any refinement creates an editable version.
           </p>
+        )}
+        {scene && (
+          <div className="sticky bottom-4 z-20 mx-auto flex w-fit max-w-full flex-wrap items-center gap-1 rounded-2xl bg-[var(--f-dock)] p-1.5 text-sm text-[var(--f-dock-mut)] shadow-[var(--f-shadow-lg)]" role="toolbar" aria-label="Edit history">
+            <button type="button" onClick={undo} disabled={!history.length} aria-label="Undo" title="Undo" className="grid h-9 w-9 place-items-center rounded-xl hover:bg-[var(--f-dock-on)] hover:text-[var(--f-dock-ink)] disabled:opacity-40">
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden><path d="M5 3L2 6l3 3M2 6h8a4 4 0 010 8H7" /></svg>
+            </button>
+            <button type="button" onClick={redo} disabled={!future.length} aria-label="Redo" title="Redo" className="grid h-9 w-9 place-items-center rounded-xl hover:bg-[var(--f-dock-on)] hover:text-[var(--f-dock-ink)] disabled:opacity-40">
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden><path d="M11 3l3 3-3 3M14 6H6a4 4 0 000 8h3" /></svg>
+            </button>
+            <span className="mx-1 h-5 w-px bg-current opacity-30" aria-hidden />
+            {dirty ? (
+              <>
+                <span className="px-2 text-amber-300" title="Your edits are kept as a draft until you save them as a version.">Unsaved edits</span>
+                <button type="button" onClick={() => commit(scene, "Manual edits")} className="rounded-xl bg-[var(--f-dock-ink)] px-3 py-2 font-semibold text-[var(--f-dock)]">
+                  Save version
+                </button>
+                <button type="button" onClick={() => switchVersion(versionIdx)} className="rounded-xl px-3 py-2 hover:bg-[var(--f-dock-on)] hover:text-[var(--f-dock-ink)]">
+                  Discard
+                </button>
+              </>
+            ) : (
+              <span className="px-2">
+                v{versionIdx + 1} of {section.versions.length} · saved
+              </span>
+            )}
+          </div>
         )}
         <ExportPanel code={code} designSystem={designSystem} rootClass={rootClass} title={section.title} />
       </div>
@@ -279,7 +287,7 @@ export function SectionEditor({
         )}
 
         {!hideRefinePanel && (
-        <div className="flex gap-1 rounded-lg bg-slate-200 p-1" role="tablist">
+        <div className="flex gap-1 rounded-xl bg-slate-100 p-1" role="tablist">
           {(
             [
               ["design", "Design"],
@@ -300,12 +308,30 @@ export function SectionEditor({
         )}
 
         {(panel === "design" || hideRefinePanel) && scene && (
-          <>
-            <Card className="space-y-2 p-3">
-              <h3 className="text-sm font-semibold text-slate-900">Layers</h3>
+          <Card className="space-y-4 p-4">
+            <div className="flex rounded-xl bg-slate-100 p-1" role="tablist" aria-label="Side panel">
+              {(
+                [
+                  ["design", "Design"],
+                  ["layers", "Layers"],
+                ] as const
+              ).map(([k, label]) => (
+                <button
+                  key={k}
+                  type="button"
+                  role="tab"
+                  aria-selected={side === k}
+                  onClick={() => setSide(k)}
+                  className={cx("flex-1 rounded-lg py-1.5 text-sm", side === k ? "bg-white font-semibold text-slate-900 shadow-sm" : "font-medium text-slate-600 hover:text-slate-900")}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            {side === "layers" ? (
               <Layers scene={scene} selectedId={selectedId} onSelect={onSelect} onMove={(id, dir) => edit(moveNode(scene, id, dir))} />
-            </Card>
-            <Card className="p-4">
+            ) : (
+              <>
               {selected ? (
                 <Inspector
                   key={selected.id}
@@ -331,8 +357,9 @@ export function SectionEditor({
               ) : (
                 <p className="text-sm text-slate-600">Click any element in the preview, or pick a layer, to edit it.</p>
               )}
-            </Card>
-          </>
+              </>
+            )}
+          </Card>
         )}
 
         {!hideRefinePanel && (panel === "refine" || !scene) && (
@@ -364,13 +391,13 @@ export function SectionEditor({
         )}
 
         <Card className="space-y-2">
-          <h3 className="font-semibold text-slate-900">Versions</h3>
+          <h3 className="font-display font-bold text-slate-900">Versions</h3>
           <ol className="max-h-64 space-y-1 overflow-auto">
             {section.versions.map((v, i) => (
               <li key={v.id}>
                 <button
                   onClick={() => switchVersion(i)}
-                  className={cx("w-full rounded-md px-2 py-1.5 text-left text-sm", i === versionIdx ? "bg-indigo-50 text-indigo-800" : "text-slate-700 hover:bg-slate-50")}
+                  className={cx("w-full rounded-md px-2 py-1.5 text-left text-sm", i === versionIdx ? "bg-indigo-50 text-indigo-800" : "text-slate-700 hover:bg-slate-100")}
                 >
                   <span className="font-medium">v{i + 1}</span> · {v.instruction}
                 </button>

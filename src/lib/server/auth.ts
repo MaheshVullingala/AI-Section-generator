@@ -29,7 +29,7 @@ export async function requireMember(request: Request, opts: { admin?: boolean } 
   const { data: user, error } = await client.auth.getUser(token);
   if (error || !user.user) return Response.json({ error: "Your session has expired. Please sign in again." }, { status: 401 });
   const { data: member } = await client.schema("section_gen").rpc("is_member");
-  if (member !== true) return Response.json({ error: "Your account doesn't have access to Forma." }, { status: 403 });
+  if (member !== true) return Response.json({ error: "Your account doesn't have access to Ideaforge." }, { status: 403 });
   if (opts.admin) {
     const { data: admin } = await client.schema("section_gen").rpc("is_admin");
     if (admin !== true) return Response.json({ error: "Only admins can design with Claude. Pick an approved template instead." }, { status: 403 });

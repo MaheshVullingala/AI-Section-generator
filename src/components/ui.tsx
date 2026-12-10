@@ -12,9 +12,9 @@ export function Button({
     <button
       {...props}
       className={cx(
-        "inline-flex items-center justify-center gap-2 rounded px-3.5 py-2 font-mono text-xs font-medium uppercase tracking-wider transition disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500",
-        variant === "primary" && "sg-glow bg-indigo-600 text-white hover:bg-indigo-500",
-        variant === "secondary" && "border border-indigo-600 bg-transparent text-indigo-600 hover:bg-indigo-600 hover:text-white sg-glow",
+        "inline-flex items-center justify-center gap-2 rounded-lg px-3.5 py-2 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500",
+        variant === "primary" && "bg-[var(--f-ink)] text-[var(--f-on-ink)] hover:opacity-90",
+        variant === "secondary" && "border border-slate-300 bg-white text-slate-900 hover:border-slate-400 hover:bg-slate-50",
         variant === "ghost" && "text-slate-700 hover:bg-slate-100",
         variant === "danger" && "text-red-600 hover:bg-red-50",
         className,
@@ -34,7 +34,7 @@ export function Field({ label, help, children }: { label: string; help?: string;
 }
 
 const inputCls =
-  "w-full rounded border border-slate-300 bg-slate-50 px-3 py-2 text-sm text-slate-900 shadow-sm placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20";
+  "w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20";
 
 export const Input = (p: InputHTMLAttributes<HTMLInputElement>) => <input {...p} className={cx(inputCls, p.className)} />;
 export const Textarea = (p: TextareaHTMLAttributes<HTMLTextAreaElement>) => (
@@ -43,7 +43,7 @@ export const Textarea = (p: TextareaHTMLAttributes<HTMLTextAreaElement>) => (
 export const Select = (p: SelectHTMLAttributes<HTMLSelectElement>) => <select {...p} className={cx(inputCls, p.className)} />;
 
 export function Card({ children, className, lock }: { children: ReactNode; className?: string; lock?: boolean }) {
-  return <div className={cx("rounded-md border border-slate-200 bg-white p-5", lock && "sg-lock", className)}>{children}</div>;
+  return <div className={cx("rounded-2xl border border-slate-200 bg-white p-5 shadow-[var(--f-shadow)]", lock && "sg-lock", className)}>{children}</div>;
 }
 
 export function Chip({ active, onClick, children }: { active: boolean; onClick: () => void; children: ReactNode }) {
@@ -53,7 +53,7 @@ export function Chip({ active, onClick, children }: { active: boolean; onClick: 
       onClick={onClick}
       aria-pressed={active}
       className={cx(
-        "rounded border px-3 py-1.5 text-sm transition",
+        "rounded-full border px-3 py-1.5 text-sm transition",
         active ? "border-indigo-600 bg-indigo-50 text-indigo-700" : "border-slate-300 bg-white text-slate-700 hover:border-slate-400",
       )}
     >
@@ -75,12 +75,20 @@ export function Waveform({ className }: { className?: string }) {
   );
 }
 
-/** Forma mark: a chip outline with a blinking core. */
-export function Logo({ size = 24 }: { size?: number }) {
+/** Ideaforge mark: an isometric cube in the theme's colours. */
+export function Logo({ size = 24, tone = 3 }: { size?: number; tone?: 1 | 2 | 3 }) {
+  return <Cube size={size} tone={tone} />;
+}
+
+/** One isometric brand cube. Tones 1 to 3 follow the active theme's cube colours. */
+export function Cube({ size = 24, tone = 1, className }: { size?: number; tone?: 1 | 2 | 3; className?: string }) {
+  const c = (f: string) => `var(--f-c${tone}${f})`;
   return (
-    <span className="relative inline-block shrink-0 rounded-[4px] border-2 border-indigo-600" style={{ width: size, height: size }} aria-hidden>
-      <span className="sg-blink absolute inset-[4px] rounded-[1px] bg-indigo-600" />
-    </span>
+    <svg width={size} height={(size * 118) / 104} viewBox="-52 -2 104 118" className={className} aria-hidden>
+      <polygon points="0,0 50,28.5 0,57 -50,28.5" fill={c("t")} />
+      <polygon points="-50,28.5 0,57 0,114 -50,85.5" fill={c("l")} />
+      <polygon points="50,28.5 0,57 0,114 50,85.5" fill={c("r")} />
+    </svg>
   );
 }
 

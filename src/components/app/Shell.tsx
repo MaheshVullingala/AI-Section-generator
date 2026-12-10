@@ -1,73 +1,123 @@
 "use client";
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { Logo } from "../ui";
+import { usePathname } from "next/navigation";
+import { cx, Logo } from "../ui";
+import { ThemeSwitch } from "./ThemeSwitch";
 import { AccountMenu, useRole } from "./AuthGate";
 
-/** Static circuit traces behind the app. */
+/** The old circuit-trace background is retired; kept so older imports still work. */
 export function Traces() {
-  const a = "M0 120 H22 L26 160 H52 L56 120 H100";
-  const b = "M0 820 H30 L34 780 H70 L74 820 H100";
-  return (
-    <svg className="sg-traces" viewBox="0 0 100 1000" preserveAspectRatio="none" aria-hidden>
-      <path d={a} />
-      <path d={b} />
-      <path d="M64 0 V60 L68 120 V1000" />
-      <path d="M8 1000 V900 L12 860 V820" />
-    </svg>
-  );
+  return null;
 }
 
-const navCls = "rounded px-3 py-1.5 font-mono text-xs uppercase tracking-wider text-slate-600 hover:bg-slate-100 hover:text-indigo-600";
-
-export function Shell({ children, crumbs, actions, wide }: { children: ReactNode; crumbs?: { label: string; href?: string }[]; actions?: ReactNode; wide?: boolean }) {
+/**
+ * App frame. `hero` puts the header on the Home hero's colours and lets the page
+ * draw the hero band right under it; `wide` gives the page the full width.
+ */
+export function Shell({
+  children,
+  crumbs,
+  actions,
+  wide,
+  hero,
+}: {
+  children: ReactNode;
+  crumbs?: { label: string; href?: string }[];
+  actions?: ReactNode;
+  wide?: boolean;
+  hero?: boolean;
+}) {
   const { isAdmin } = useRole();
+  const path = usePathname() ?? "/";
+  const nav = isAdmin
+    ? [
+        { href: "/", label: "Home" },
+        { href: "/templates", label: "Templates" },
+        { href: "/review", label: "Review" },
+        { href: "/brand", label: "Brand library" },
+      ]
+    : [
+        { href: "/templates", label: "Templates" },
+        { href: "/templates?tab=mine", label: "My sections" },
+      ];
+  const isOn = (href: string) => (href === "/" ? path === "/" : path.startsWith(href.split("?")[0]));
   return (
     <div className="relative flex min-h-screen flex-col">
-      <Traces />
-      <header className="sticky top-0 z-20 border-b border-slate-200 bg-slate-50/85 backdrop-blur">
-        <div className={`mx-auto flex h-14 items-center gap-3 px-4 ${wide ? "" : "max-w-7xl"}`}>
-          <Link href={isAdmin ? "/" : "/templates"} className="flex items-center gap-2.5 font-display text-[15px] font-bold uppercase tracking-wider text-slate-900 hover:text-indigo-600">
-            <Logo />
-            Forma
+      <header
+        className={cx(
+          "sticky top-0 z-30",
+          hero ? "f-hero" : "border-b border-slate-200 bg-[color-mix(in_srgb,var(--t-white)_88%,transparent)] backdrop-blur",
+        )}
+      >
+        <div className={cx("mx-auto flex min-h-16 flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2 sm:px-6", !wide && "max-w-[1360px]")}>
+          <Link
+            href={isAdmin ? "/" : "/templates"}
+            className={cx("flex items-center gap-2.5 font-display text-[19px] font-extrabold tracking-tight", hero ? "text-[var(--f-hero-ink)]" : "text-slate-900")}
+          >
+            <Logo size={26} />
+            Ideaforge
           </Link>
-          {!crumbs?.length && <span className="sg-label hidden sm:inline">Ideas into Experiences</span>}
-          {crumbs?.map((c, i) => (
-            <span key={i} className="flex min-w-0 items-center gap-3 font-mono text-xs uppercase tracking-wider text-slate-500">
-              <span aria-hidden>{"//"}</span>
-              {c.href ? (
-                <Link href={c.href} className="truncate hover:text-indigo-600">
-                  {c.label}
-                </Link>
-              ) : (
-                <span className="truncate text-slate-800">{c.label}</span>
-              )}
-            </span>
-          ))}
-          <div className="ml-auto flex items-center gap-2">
-            <Link href="/templates" className={navCls}>
-              Templates
-            </Link>
-            {isAdmin ? (
-              <>
-                <Link href="/review" className={navCls}>
-                  Review
-                </Link>
-                <Link href="/brand" className={navCls}>
-                  Brand library
-                </Link>
-              </>
-            ) : (
-              <Link href="/templates?tab=mine" className={navCls}>
-                My sections
-              </Link>
-            )}
+          {crumbs?.length ? (
+            <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-2 text-sm">
+              {crumbs.map((c, i) => (
+                <span key={i} className="flex min-w-0 items-center gap-2">
+                  <span aria-hidden className="text-slate-400">
+                    /
+                  </span>
+                  {c.href ? (
+                    <Link href={c.href} className="truncate text-slate-500 hover:text-slate-900">
+                      {c.label}
+                    </Link>
+                  ) : (
+                    <span className="truncate font-display font-bold text-slate-900">{c.label}</span>
+                  )}
+                </span>
+              ))}
+            </nav>
+          ) : (
+            <nav aria-label="Main" className="flex flex-wrap gap-1">
+              {nav.map((n) => {
+                const on = isOn(n.href);
+                return (
+                  <Link
+                    key={n.href}
+                    href={n.href}
+                    aria-current={on ? "page" : undefined}
+                    className={cx(
+                      "rounded-full px-3.5 py-2 text-sm font-medium transition",
+                      hero
+                        ? on
+                          ? "bg-[var(--f-nav-on-bg)] text-[var(--f-nav-on-ink)]"
+                          : "text-[var(--f-hero-mut)] hover:text-[var(--f-hero-ink)]"
+                        : on
+                          ? "bg-slate-900 text-white"
+                          : "text-slate-600 hover:bg-slate-100 hover:text-slate-900",
+                    )}
+                  >
+                    {n.label}
+                  </Link>
+                );
+              })}
+            </nav>
+          )}
+          <div className="ml-auto flex flex-wrap items-center gap-2">
+            {crumbs?.length ? (
+              <span className="hidden items-center gap-1 lg:flex">
+                {nav.map((n) => (
+                  <Link key={n.href} href={n.href} className="rounded-full px-3 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900">
+                    {n.label}
+                  </Link>
+                ))}
+              </span>
+            ) : null}
             {actions}
+            <ThemeSwitch onHero={hero} />
             <AccountMenu />
           </div>
         </div>
       </header>
-      <main className={`relative z-10 mx-auto w-full flex-1 ${wide ? "" : "max-w-7xl px-4 py-8"}`}>{children}</main>
+      <main className={cx("relative z-10 mx-auto w-full flex-1", hero ? "" : wide ? "" : "max-w-[1360px] px-4 py-8 sm:px-6")}>{children}</main>
     </div>
   );
 }
@@ -78,7 +128,7 @@ export function Swatches({ colors, max = 6 }: { colors: Record<string, string>; 
       {Object.values(colors)
         .slice(0, max)
         .map((c, i) => (
-          <span key={i} className="h-4 w-4 rounded-[3px] ring-1 ring-slate-300" style={{ background: c }} />
+          <span key={i} className="h-4 w-4 rounded-[4px] ring-1 ring-black/10" style={{ background: c }} />
         ))}
     </div>
   );
@@ -100,10 +150,10 @@ export function AdminOnly({ children }: { children: ReactNode }) {
   if (isAdmin) return <>{children}</>;
   return (
     <Shell>
-      <div className="max-w-lg space-y-3 rounded-md border border-slate-200 bg-white p-6">
+      <div className="max-w-lg space-y-3 rounded-2xl border border-slate-200 bg-white p-6">
         <h1 className="text-lg font-semibold text-slate-900">This page is for admins</h1>
         <p className="text-sm text-slate-600">Pick an approved template to start a section with your own content.</p>
-        <Link href="/templates" className="inline-block rounded bg-indigo-600 px-3.5 py-2 font-mono text-xs font-medium uppercase tracking-wider text-white hover:bg-indigo-500">
+        <Link href="/templates" className="inline-block rounded-lg bg-[var(--f-ink)] px-3.5 py-2 text-sm font-semibold text-[var(--f-on-ink)] hover:opacity-90">
           Browse templates
         </Link>
       </div>
