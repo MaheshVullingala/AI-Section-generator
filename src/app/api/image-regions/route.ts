@@ -1,6 +1,7 @@
 import { complete, errorMessage, imagesFromDataUrls, REFINE_MODEL } from "@/lib/claude";
 import { cleanRegions } from "@/lib/interactive/types";
-import { requireMember } from "@/lib/server/auth";
+import { authorize } from "@/lib/server/auth";
+import { checkAllowance, usageRecorder } from "@/lib/server/usage";
 
 export const maxDuration = 300;
 
@@ -28,8 +29,11 @@ const AMBIENT = ["tilt", "sweep", "scan", "zoom", "pulse"];
 
 /** Claude looks at an uploaded image once and returns the parts worth making interactive. Admins only, like every Claude call. */
 export async function POST(request: Request) {
-  const denied = await requireMember(request, { admin: true });
-  if (denied) return denied;
+  const auth = await authorize(request, { admin: true });
+  if ("denied" in auth) return auth.denied;
+  const check = await checkAllowance(auth.member);
+  if ("denied" in check) return check.denied;
+  const usage = usageRecorder(auth.member, {});
   try {
     const body = (await request.json()) as { image?: string; width?: number; height?: number; note?: string };
     const images = imagesFromDataUrls(body.image ? [body.image] : []);
@@ -44,6 +48,7 @@ export async function POST(request: Request) {
       prompt: prompt(w, h, body.note ?? ""),
       images,
       maxTokens: 16000,
+      onUsage: usage.onUsage,
     });
     const json = JSON.parse(text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1)) as Record<string, unknown>;
     const raw = Array.isArray(json.regions) ? (json.regions as Record<string, unknown>[]) : [];
@@ -53,6 +58,7 @@ export async function POST(request: Request) {
     );
     const s = (v: unknown, n: number) => (typeof v === "string" ? v.slice(0, n) : "");
     return Response.json({
+      allowance: await usage.flush(),
       kind: s(json.kind, 30),
       heading: s(json.heading, 120),
       intro: s(json.intro, 300),
@@ -63,6 +69,7 @@ export async function POST(request: Request) {
     });
   } catch (err) {
     const { message, status } = errorMessage(err);
-    return Response.json({ error: message }, { status });
+    // A call that failed after Claude answered (e.g. unreadable JSON) still cost tokens.
+    return Response.json({ error: message, allowance: await usage.flush() }, { status });
   }
 }

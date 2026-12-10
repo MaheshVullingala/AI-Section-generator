@@ -1,6 +1,7 @@
 import { complete, errorMessage, REFINE_MODEL } from "@/lib/claude";
 import { normalizeScene } from "@/lib/scene/validate";
-import { requireMember } from "@/lib/server/auth";
+import { authorize } from "@/lib/server/auth";
+import { checkAllowance, usageRecorder } from "@/lib/server/usage";
 import { cleanSlots, sceneOutline } from "@/lib/template/propose";
 import { fieldKey, type TemplateSlots } from "@/lib/template/types";
 
@@ -31,8 +32,11 @@ Answer with this JSON and nothing else:
 
 /** Claude improves an automatically drafted list of a template's editable parts. Admins only. */
 export async function POST(request: Request) {
-  const denied = await requireMember(request, { admin: true });
-  if (denied) return denied;
+  const auth = await authorize(request, { admin: true });
+  if ("denied" in auth) return auth.denied;
+  const check = await checkAllowance(auth.member);
+  if ("denied" in check) return check.denied;
+  const usage = usageRecorder(auth.member, {});
   try {
     const body = (await request.json()) as { scene?: unknown; slots?: unknown };
     const scene = normalizeScene(body.scene);
@@ -44,6 +48,7 @@ export async function POST(request: Request) {
       system: SYSTEM,
       prompt: prompt(sceneOutline(scene), draft, scene.customJs ?? ""),
       maxTokens: 16000,
+      onUsage: usage.onUsage,
     });
     const json = JSON.parse(text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1)) as {
       fields?: { key?: string; node?: string; label?: string; maxChars?: number; multiline?: boolean; keep?: boolean }[];
@@ -70,9 +75,10 @@ export async function POST(request: Request) {
         }),
     };
     const notes = (json.notes ?? []).filter((n): n is string => typeof n === "string").map((n) => n.slice(0, 400)).slice(0, 8);
-    return Response.json({ slots: cleanSlots(merged, scene), notes });
+    return Response.json({ slots: cleanSlots(merged, scene), notes, allowance: await usage.flush() });
   } catch (err) {
     const { message, status } = errorMessage(err);
-    return Response.json({ error: message }, { status });
+    // A call that failed after Claude answered (e.g. unreadable JSON) still cost tokens.
+    return Response.json({ error: message, allowance: await usage.flush() }, { status });
   }
 }

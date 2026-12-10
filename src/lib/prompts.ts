@@ -149,18 +149,26 @@ export function brandPicksBlock(picks: BrandPick[] | undefined, ds?: DesignSyste
   return `\nBRAND ELEMENTS (the person asked for these: include each one at least once, as a brand node)\n${lines.join("\n")}\n${brandColorsForPrompt(ds)}\n`;
 }
 
-export function variantPrompt(ds: DesignSystem, spec: SectionSpec, direction: { label: string; brief: string }, brand?: BrandPick[]): string {
+/**
+ * The context shared by every design and refinement of a section: the design system
+ * and the brief (plus any brand elements picked). It goes before the cache breakpoint,
+ * so it is billed at the cached rate when it repeats within a few minutes.
+ */
+export function sectionContext(ds: DesignSystem, spec: SectionSpec, brand?: BrandPick[]): string {
   return `${designSystemBlock(ds)}
 
 ${specBlock(spec, "")}
-${brandPicksBlock(brand, ds)}
-CREATIVE DIRECTION: ${direction.label}
+${brandPicksBlock(brand, ds)}`;
+}
+
+export function variantPrompt(direction: { label: string; brief: string }): string {
+  return `CREATIVE DIRECTION: ${direction.label}
 ${direction.brief}
 
 Design this section now as a scene.`;
 }
 
-export function refinePrompt(ds: DesignSystem, spec: SectionSpec, current: Scene, instruction: string, focusNodeId?: string): string {
+export function refinePrompt(current: Scene, instruction: string, focusNodeId?: string): string {
   const focus = focusNodeId
     ? `\nSCOPE\nThe change applies to the node with id "${focusNodeId}" and its children. Do not change anything outside that node unless the request can't be done otherwise.\n`
     : "";
@@ -168,11 +176,7 @@ export function refinePrompt(ds: DesignSystem, spec: SectionSpec, current: Scene
     ? `\n\nThis scene has a customJs script. It runs as the body of function(root, $, $$), where $("node-id") returns a node's element and $$(selector) returns every match inside the section. It also finds elements by the class names in node attrs. Keep the node ids and classes it relies on, and only change customJs when the request needs it.`
     : "";
   const scriptKey = current.customJs ? `, "customJs": "only include this key if customJs changed; give the complete new value"` : "";
-  return `${designSystemBlock(ds)}
-
-${specBlock(spec, "")}
-
-CURRENT SCENE
+  return `CURRENT SCENE
 <scene>${JSON.stringify(current)}</scene>
 ${focus}
 CHANGE REQUEST

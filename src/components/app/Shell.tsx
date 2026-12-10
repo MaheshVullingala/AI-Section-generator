@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { cx, Logo } from "../ui";
 import { ThemeSwitch } from "./ThemeSwitch";
 import { AccountMenu, useRole } from "./AuthGate";
+import { UsageMeter } from "./Usage";
 
 /** The old circuit-trace background is retired; kept so older imports still work. */
 export function Traces() {
@@ -114,6 +115,7 @@ export function Shell({
               </span>
             ) : null}
             {actions}
+            <UsageMeter />
             <ThemeSwitch onHero={hero} />
             <AccountMenu />
           </div>
