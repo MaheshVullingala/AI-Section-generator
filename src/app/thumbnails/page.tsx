@@ -1,5 +1,6 @@
-import { ThumbnailStudio } from "@/components/app/ThumbnailStudio";
+import { redirect } from "next/navigation";
 
+/** Old address of the thumbnail tool, kept for shared links. */
 export default function Page() {
-  return <ThumbnailStudio />;
+  redirect("/images?tab=thumbnails");
 }

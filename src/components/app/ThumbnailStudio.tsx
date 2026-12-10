@@ -19,7 +19,6 @@ import {
 import { vidyardId } from "@/lib/thumbs/vidyard";
 import { makeZip } from "@/lib/thumbs/zip";
 import { Button, Card, Chip, Input, Select, Spinner, cx } from "../ui";
-import { Shell } from "./Shell";
 
 interface Item {
   id: string;
@@ -76,7 +75,7 @@ function loadImage(url: string): Promise<HTMLImageElement> {
   });
 }
 
-/** Video thumbnails: bring in Vidyard thumbnails, video frames or any image; crop, enhance, grade and export at the team's sizes. */
+/** Thumbnails tab of the Image studio. Video thumbnails: bring in Vidyard thumbnails, video frames or any image; crop, enhance, grade and export at the team's sizes. */
 export function ThumbnailStudio() {
   const [items, setItems] = useState<Item[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -246,14 +245,10 @@ export function ThumbnailStudio() {
   };
 
   return (
-    <Shell crumbs={[{ label: "Thumbnails" }]} wide>
-      <div className="mx-auto max-w-[1500px] px-4 py-8 sm:px-6">
-        <div className="mb-6 space-y-1">
-          <h1 className="text-3xl font-bold text-slate-900">Thumbnails</h1>
-          <p className="text-slate-600">
-            Bring in a Vidyard thumbnail, a frame from a video or any image. Crop it, clean it up and colour grade it, then download it at your thumbnail sizes for AEM.
-          </p>
-        </div>
+    <div>
+        <p className="mb-6 text-slate-600">
+          Bring in a Vidyard thumbnail, a frame from a video or any image. Crop it, clean it up and colour grade it, then download it at your thumbnail sizes for AEM.
+        </p>
 
         {error && (
           <div role="alert" className="mb-4 flex items-start justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
@@ -535,8 +530,7 @@ export function ThumbnailStudio() {
             </Card>
           </div>
         </div>
-      </div>
-    </Shell>
+    </div>
   );
 }
 
