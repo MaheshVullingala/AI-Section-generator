@@ -3,6 +3,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { cx } from "../ui";
 import { Shell } from "./Shell";
+import { InteractiveStudio } from "./InteractiveStudio";
 import { ThumbnailStudio } from "./ThumbnailStudio";
 
 /**
@@ -39,12 +40,7 @@ export function ImageStudio() {
           ))}
         </nav>
         {tab === "thumbnails" && <ThumbnailStudio />}
-        {tab === "interactive" && (
-          <div className="flex min-h-[360px] flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center">
-            <p className="font-display text-lg font-bold text-slate-900">Interactive images are coming</p>
-            <p className="max-w-md text-sm text-slate-600">Upload an image and turn it into an interactive section with hotspots, spotlights and tooltips.</p>
-          </div>
-        )}
+        {tab === "interactive" && <InteractiveStudio />}
       </div>
     </Shell>
   );

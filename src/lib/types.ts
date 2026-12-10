@@ -1,4 +1,5 @@
 import type { Scene } from "./scene/types";
+import type { InteractiveImage } from "./interactive/types";
 import type { SectionReview } from "./template/types";
 
 export interface Breakpoint {
@@ -162,4 +163,6 @@ export interface Section extends SavedSection {
   brief?: Record<string, unknown>;
   /** Review and approval, when the section is being (or has been) made into a template. */
   review?: SectionReview;
+  /** Set when the section was made in the Image studio's Interactive images tab; it is edited there. */
+  interactive?: InteractiveImage;
 }
