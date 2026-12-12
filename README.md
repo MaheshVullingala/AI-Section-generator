@@ -27,7 +27,7 @@ After each generation, a quick static check (`src/lib/check.ts`) flags unscoped 
 
 ## Setup
 
-Requires Node.js 20+.
+Requires Node.js 22+ (see `.nvmrc`).
 
 ```bash
 npm install
