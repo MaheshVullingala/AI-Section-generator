@@ -1,7 +1,8 @@
 import { complete, designModel, errorMessage, imagesFromDataUrls } from "@/lib/claude";
 import { cleanBlock, PAGES_PER_REQUEST, type DocPart } from "@/lib/pdf/types";
 import { authorize } from "@/lib/server/auth";
-import { checkAllowance, usageRecorder } from "@/lib/server/usage";
+import { pdfExtractRequest, readJson } from "@/lib/server/request";
+import { checkAllowance, ESTIMATE_USD, usageRecorder } from "@/lib/server/usage";
 
 export const maxDuration = 300;
 
@@ -51,15 +52,12 @@ Answer with this JSON and nothing else:
 export async function POST(request: Request) {
   const auth = await authorize(request, { admin: true });
   if ("denied" in auth) return auth.denied;
-  const check = await checkAllowance(auth.member);
-  if ("denied" in check) return check.denied;
-  let body: { pages?: PageIn[]; total?: number; name?: string; prev?: string; note?: string; premium?: boolean; projectId?: string };
-  try {
-    body = await request.json();
-  } catch {
-    return Response.json({ error: "Send the pages as JSON." }, { status: 400 });
-  }
+  const parsed = await readJson(request, pdfExtractRequest);
+  if ("denied" in parsed) return parsed.denied;
+  const body = parsed.data;
   const premium = !!body.premium;
+  const check = await checkAllowance(auth.member, premium ? ESTIMATE_USD.pdfPagesPremium : ESTIMATE_USD.pdfPages);
+  if ("denied" in check) return check.denied;
   const pages = (Array.isArray(body.pages) ? body.pages : [])
     .slice(0, PAGES_PER_REQUEST)
     .map((p) => ({ n: Math.round(Number(p.n)), image: String(p.image ?? ""), width: Math.round(Number(p.width)), height: Math.round(Number(p.height)), text: String(p.text ?? "").slice(0, 14000) }))

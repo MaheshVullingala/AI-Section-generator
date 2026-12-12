@@ -12,7 +12,7 @@
 -- 1. Roles (already there if supabase/usage_allowances.sql was run; this only fills gaps).
 create table if not exists section_gen.user_roles (
   email text primary key,
-  role text not null default 'creator',
+  role text not null default 'user',
   monthly_usd numeric,
   updated_at timestamptz not null default now()
 );

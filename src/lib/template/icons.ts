@@ -1,3 +1,4 @@
+import { sanitizeSvg } from "../scene/svg";
 /** A small set of line icons people can swap into a template's icon slots. */
 const wrap = (body: string) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`;
 
@@ -33,5 +34,6 @@ export function cleanSvg(raw: string): string | null {
   const s = raw.trim();
   if (!/^<svg[\s>]/i.test(s) || !/<\/svg>\s*$/i.test(s) || s.length > 20000) return null;
   if (/<script|<foreignObject|\son\w+\s*=|javascript:|<iframe|<image[^>]+href\s*=\s*["']?https?:/i.test(s)) return null;
-  return s;
+  // Rebuilt from an allowlist too, since the check above only catches the obvious cases.
+  return sanitizeSvg(s) || null;
 }

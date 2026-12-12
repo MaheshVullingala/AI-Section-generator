@@ -4,8 +4,9 @@ import { brandElement } from "@/lib/brand/elements";
 import { brandMotion } from "@/lib/brand/motions";
 import type { Scene } from "@/lib/scene/types";
 import { authorize } from "@/lib/server/auth";
+import { chatRequest, readJson } from "@/lib/server/request";
 import { generateVariants, refineDesign } from "@/lib/server/design";
-import { checkAllowance, usageRecorder } from "@/lib/server/usage";
+import { checkAllowance, ESTIMATE_USD, usageRecorder } from "@/lib/server/usage";
 import type { BrandPick, ChatMessage, Project, Section } from "@/lib/types";
 
 export const maxDuration = 300;
@@ -63,11 +64,20 @@ export async function POST(request: Request) {
   const auth = await authorize(request, { admin: true });
   if ("denied" in auth) return auth.denied;
   const { member } = auth;
-  const body = (await request.json()) as ChatRequest;
-  const { project, section, action = "auto", scene, focusNodeId, direction, premium = false } = body;
-  if (!project || !section) return Response.json({ error: "project and section are required" }, { status: 400 });
+  const parsed = await readJson(request, chatRequest);
+  if ("denied" in parsed) return parsed.denied;
+  // The schema checked the fields used here and capped their sizes; the rest is passed through as saved.
+  const { project, section, action = "auto", scene, focusNodeId, direction, premium = false } = parsed.data as unknown as ChatRequest;
   // Stop before calling Claude if this month's allowance is used up.
-  const check = await checkAllowance(member);
+  const estimate =
+    action === "regenerate"
+      ? (premium ? ESTIMATE_USD.designPremium : ESTIMATE_USD.design) * (direction ? 1 : 3)
+      : scene
+        ? premium
+          ? ESTIMATE_USD.refinePremium
+          : ESTIMATE_USD.refine
+        : ESTIMATE_USD.brief;
+  const check = await checkAllowance(member, estimate);
   if ("denied" in check) return check.denied;
   const usage = usageRecorder(member, { projectId: project.id, sectionId: section.id, premium });
   // Every reply carries the updated allowance, so the browser can show warnings.

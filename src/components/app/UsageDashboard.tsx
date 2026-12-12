@@ -56,6 +56,7 @@ interface Settings {
 
 const BAR: Record<AllowanceLevel, string> = { none: "bg-indigo-600", ok: "bg-indigo-600", warn: "bg-amber-700", high: "bg-red-600", over: "bg-red-600" };
 const num = (n: unknown) => Number(n ?? 0);
+const roleName = (r: string) => (r === "admin" ? "Admin" : r === "user" ? "User" : r);
 const tokens = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${(n / 1e3).toFixed(0)}K` : String(n));
 const money = (n: number) => (n > 0 && n < 0.01 ? "<$0.01" : `$${n.toFixed(2)}`);
 /** "design:clean" -> "design", "refine:focused" -> "refine". Labels with "(turn 2)" are the same job. */
@@ -181,7 +182,7 @@ export function UsageDashboard() {
                 {me.limit_usd != null && <span className="text-lg text-slate-500"> of {usd(me.limit_usd)}</span>}
               </p>
               <p className="sg-label">
-                Role: {me.role}
+                Role: {roleName(me.role)}
                 {me.extra_usd > 0 && ` · includes ${usd(me.extra_usd)} approved extra`}
               </p>
             </div>
@@ -393,7 +394,7 @@ export function AdminDashboard({ month, onChange }: { month: string; onChange: (
               >
                 {roles.map((r) => (
                   <option key={r.role} value={r.role}>
-                    {r.role}
+                    {roleName(r.role)}
                   </option>
                 ))}
               </Select>,
@@ -449,13 +450,13 @@ export function AdminDashboard({ month, onChange }: { month: string; onChange: (
             head={["Role", "Monthly allowance"]}
             rows={roles.map((r) => [
               <span key="r">
-                {r.role} <span className="text-xs text-slate-500">{r.description}</span>
+                {roleName(r.role)} <span className="text-xs text-slate-500">{r.description}</span>
               </span>,
               <NumberCell
                 key="v"
                 value={r.monthly_usd == null ? null : num(r.monthly_usd)}
                 placeholder="no limit"
-                label={`Monthly allowance for ${r.role}`}
+                label={`Monthly allowance for ${roleName(r.role)}`}
                 onSave={(v) => run(() => sg().from("role_allowances").update({ monthly_usd: v }).eq("role", r.role))}
               />,
             ])}
@@ -521,7 +522,7 @@ function Decide({ request, onDecide }: { request: Request; onDecide: (approve: b
 
 function AddPerson({ roles, onAdd }: { roles: RoleAllowance[]; onAdd: (email: string, role: string) => void }) {
   const [email, setEmail] = useState("");
-  const [role, setRole] = useState("creator");
+  const [role, setRole] = useState("user");
   return (
     <form
       className="flex flex-wrap items-center gap-2"
@@ -540,7 +541,7 @@ function AddPerson({ roles, onAdd }: { roles: RoleAllowance[]; onAdd: (email: st
         <Select value={role} onChange={(e) => setRole(e.target.value)} aria-label="Role" className="py-1 text-xs">
           {roles.map((r) => (
             <option key={r.role} value={r.role}>
-              {r.role}
+              {roleName(r.role)}
             </option>
           ))}
         </Select>

@@ -16,18 +16,15 @@ create table if not exists section_gen.role_allowances (
   description text not null default ''
 );
 insert into section_gen.role_allowances (role, monthly_usd, description) values
-  ('creator', 10, 'Creator / Marketing: generate, refine and compare'),
-  ('designer', 20, 'Designer: advanced generation and visual review'),
-  ('developer', 20, 'Web Developer: code refinement, debugging and QA'),
-  ('reviewer', 3, 'Reviewer: review assistance and summaries'),
-  ('admin', null, 'Administrator: sets budgets and approves extra usage')
+  ('user', 10, 'User: fills approved templates with content and uses the code'),
+  ('admin', null, 'Admin: builds sections with AI, approves templates, sets budgets and approves extra usage')
 on conflict (role) do nothing;
 
 -- Role per person, by email (so admins can set it before someone first signs in).
--- monthly_usd overrides the role's allowance when set. People not listed are creators.
+-- monthly_usd overrides the role's allowance when set. People not listed are users.
 create table if not exists section_gen.user_roles (
   email text primary key check (email = lower(email)),
-  role text not null default 'creator' references section_gen.role_allowances (role) on update cascade,
+  role text not null default 'user' references section_gen.role_allowances (role) on update cascade,
   monthly_usd numeric check (monthly_usd is null or monthly_usd >= 0),
   updated_at timestamptz not null default now()
 );
@@ -138,7 +135,7 @@ begin
   if not section_gen.is_member() then
     raise exception 'not a member';
   end if;
-  select coalesce(u.role, 'creator') as role, u.monthly_usd as override into r
+  select coalesce(u.role, 'user') as role, u.monthly_usd as override into r
     from (select 1) one left join section_gen.user_roles u on u.email = me;
   select coalesce(r.override, a.monthly_usd) into base from section_gen.role_allowances a where a.role = r.role;
   if r.override is null and not exists (select 1 from section_gen.role_allowances a where a.role = r.role) then
@@ -242,14 +239,14 @@ begin
     select q.email, sum(q.approved_usd) as extra from section_gen.allowance_requests q
     where q.month = p_month and q.status = 'approved' group by q.email
   )
-  select p.email, coalesce(u.role, 'creator'),
+  select p.email, coalesce(u.role, 'user'),
     -- null = no limit (a role whose allowance is null, such as admin, and no personal override)
     case when u.monthly_usd is null and a.role is not null and a.monthly_usd is null then null
          else coalesce(u.monthly_usd, a.monthly_usd, 0) + coalesce(x.extra, 0) end,
     coalesce(s.spent, 0), coalesce(s.calls, 0), coalesce(s.prem, 0)
   from people p
   left join section_gen.user_roles u on u.email = p.email
-  left join section_gen.role_allowances a on a.role = coalesce(u.role, 'creator')
+  left join section_gen.role_allowances a on a.role = coalesce(u.role, 'user')
   left join spend s on s.email = p.email
   left join extra x on x.email = p.email
   order by coalesce(s.spent, 0) desc;
