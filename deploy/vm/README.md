@@ -29,7 +29,8 @@ the copy script with `DOCKER=podman`.
   `imagio-api.example.com` (its Supabase API), with TLS certificates.
 - The VM can reach `api.anthropic.com` over HTTPS (the app calls Claude), and, for the
   one-time data copy, the content-intake Supabase cloud project.
-- The SMTP settings content-intake uses, so Imagio can send sign-in and invite emails.
+- No mail server: Imagio sends no email. People request access in the app, an admin approves
+  them on the Admin page and passes on a one-time 6-digit setup code by hand.
 
 ## 1. Get the Supabase files
 
@@ -62,20 +63,13 @@ ADDITIONAL_REDIRECT_URLS=https://imagio.example.com/**
 # Imagio's tables live in the section_gen schema
 PGRST_DB_SCHEMAS=public,storage,graphql_public,section_gen
 
-# Invite-only email sign-in, like today
+# Email + password accounts that only the app's Admin page creates. No email is sent,
+# so leave the SMTP_* values as they are.
 DISABLE_SIGNUP=true
 ENABLE_EMAIL_SIGNUP=true
-ENABLE_EMAIL_AUTOCONFIRM=false
+ENABLE_EMAIL_AUTOCONFIRM=true
 ENABLE_PHONE_SIGNUP=false
 ENABLE_ANONYMOUS_USERS=false
-
-# Same mail server as content-intake
-SMTP_ADMIN_EMAIL=...
-SMTP_HOST=...
-SMTP_PORT=...
-SMTP_USER=...
-SMTP_PASS=...
-SMTP_SENDER_NAME=Imagio
 
 STUDIO_DEFAULT_ORGANIZATION=Imagio
 STUDIO_DEFAULT_PROJECT=Imagio
@@ -83,10 +77,13 @@ DASHBOARD_USERNAME=imagio-admin
 DASHBOARD_PASSWORD=<a long password>   # Studio login at https://imagio-api.example.com
 ```
 
-Put the Claude key in `/opt/imagio/supabase/imagio-app.env`:
+Put the Claude key and the service role key in `/opt/imagio/supabase/imagio-app.env`. The
+app's server uses the service role key only for admin actions (creating accounts and setup
+codes); it never reaches the browser.
 
 ```ini
 ANTHROPIC_API_KEY=sk-ant-...
+SUPABASE_SERVICE_ROLE_KEY=<SERVICE_ROLE_KEY from .env>
 ```
 
 Keep both files private (`chmod 600 .env imagio-app.env`).
@@ -119,8 +116,8 @@ OLD_DB_URL='postgresql://postgres.izhfetvnortpjimfwnad:<password>@<pooler-host>:
   bash /opt/imagio/app/deploy/vm/copy-data.sh
 ```
 
-It only reads from content-intake. It copies the Imagio members' accounts (same passwords),
-every Imagio table, and the password-login switch, then prints row counts. It refuses to run
+It only reads from content-intake. It copies the Imagio members' accounts (same passwords)
+and every Imagio table, then prints row counts. It refuses to run
 twice into a database that already has data.
 
 ## 6. Build and start the app
@@ -154,10 +151,11 @@ sudo nginx -t && sudo systemctl reload nginx
 
 ## Everyday jobs
 
-- **Add a person**: Studio > Authentication > Add user > Send invite, then in the SQL editor:
-  `insert into section_gen.allowed_emails (pattern) values ('name@cadence.com');`
-  and, for an admin, `insert into section_gen.user_roles (email, role) values ('name@cadence.com', 'admin');`
-- **Turn password login off**: `update section_gen.app_settings set password_login_enabled = false;`
+- **New people**: they click "Request access" on the sign-in page. In Imagio, Admin > Access
+  requests > Approve shows a 6-digit setup code once; send it to them yourself. They choose
+  "I have a setup code" and set a password. Admin > Members can also add someone directly,
+  change roles, issue a new code (forgotten password) or remove access.
+- **Settings**: Admin > Settings sets which email domains may request access and how long codes last.
 - **Update the app**: `cd /opt/imagio/app && git pull`, rebuild the image (step 6), then
   `docker compose -p imagio -f docker-compose.yml -f docker-compose.imagio.yml up -d app`.
 - **Backup** (daily cron is a good idea):

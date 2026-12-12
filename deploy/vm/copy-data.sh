@@ -14,7 +14,6 @@
 #      for them): everyone matching section_gen.allowed_emails, plus anyone who owns data.
 #   2. Every row of every section_gen table (projects, sections, templates, fills, roles,
 #      allowances, usage history).
-#   3. The password-login switch from content-intake's public.settings.
 # It does not touch the old database: it only reads from it.
 set -euo pipefail
 
@@ -44,15 +43,15 @@ USERS_SQL="
   where u.id in (select id from ids)
      or exists (select 1 from section_gen.allowed_emails a where u.email ilike a.pattern)"
 
-echo "1/3 Copying sign-in accounts..."
+echo "1/2 Copying sign-in accounts..."
 old -c "\\copy (select instance_id, id, aud, role, email, encrypted_password, email_confirmed_at, raw_app_meta_data, raw_user_meta_data, created_at, updated_at from auth.users where id in ($USERS_SQL)) to stdout with csv" \
   | new -c "\\copy auth.users (instance_id, id, aud, role, email, encrypted_password, email_confirmed_at, raw_app_meta_data, raw_user_meta_data, created_at, updated_at) from stdin with csv"
 old -c "\\copy (select provider_id, user_id, identity_data, provider, created_at, updated_at from auth.identities where user_id in ($USERS_SQL)) to stdout with csv" \
   | new -c "\\copy auth.identities (provider_id, user_id, identity_data, provider, created_at, updated_at) from stdin with csv"
 
-echo "2/3 Copying Imagio's tables..."
+echo "2/2 Copying Imagio's tables..."
 # The migration seeds default roles and budget settings; replace them with the real ones.
-new -c "truncate section_gen.budget_settings, section_gen.app_settings, section_gen.role_allowances cascade"
+new -c "truncate section_gen.budget_settings, section_gen.role_allowances cascade"
 "$DOCKER" exec -i "$DB" pg_dump "$OLD_DB_URL" --data-only --schema=section_gen --no-owner --no-privileges \
   | new
 
@@ -64,11 +63,6 @@ new -c "insert into section_gen.role_allowances (role, monthly_usd, description)
         on conflict (role) do nothing;
         update section_gen.user_roles set role = 'user' where role not in ('admin', 'user');
         delete from section_gen.role_allowances where role not in ('admin', 'user');"
-
-echo "3/3 Copying the password-login switch..."
-pw=$(old -At -c "select coalesce((select password_login_enabled from public.settings where id = 'global'), true)")
-new -c "insert into section_gen.app_settings (id, password_login_enabled) values (true, $pw)
-        on conflict (id) do update set password_login_enabled = excluded.password_login_enabled, updated_at = now()"
 
 echo
 echo "Done. Row counts in the new database:"

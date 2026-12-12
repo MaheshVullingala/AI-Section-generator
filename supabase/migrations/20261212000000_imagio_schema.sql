@@ -38,11 +38,36 @@ create table section_gen.budget_settings (
   updated_at timestamptz not null default now()
 );
 
--- App-wide switches. password_login_enabled used to come from content-intake's public.settings.
+-- App-wide settings, edited on the Admin page.
 create table section_gen.app_settings (
   id boolean primary key default true check (id),   -- single row
-  password_login_enabled boolean not null default true,
+  allowed_domains text[] not null default '{cadence.com}',   -- who may request access
+  code_valid_days integer not null default 7 check (code_valid_days between 1 and 30),
   updated_at timestamptz not null default now()
+);
+
+-- Sign-up requests. Admins approve them on the Admin page; no email is ever sent.
+create table section_gen.access_requests (
+  id bigint generated always as identity primary key,
+  email text not null check (email = lower(email)),
+  name text not null default '',
+  note text not null default '',
+  status text not null default 'pending' check (status in ('pending', 'approved', 'declined')),
+  decided_by text,
+  decided_at timestamptz,
+  created_at timestamptz not null default now()
+);
+create unique index access_requests_one_pending on section_gen.access_requests (email) where status = 'pending';
+
+-- One-time 6-digit setup codes an admin hands over by hand. Only a hash is kept.
+-- No grants: only the server (service role) reads or writes this table.
+create table section_gen.setup_codes (
+  email text primary key check (email = lower(email)),
+  code_hash text not null,
+  expires_at timestamptz not null,
+  attempts integer not null default 0,
+  created_by text,
+  created_at timestamptz not null default now()
 );
 
 create table section_gen.projects (
@@ -287,10 +312,32 @@ begin
 end;
 $$;
 
--- The sign-in screen asks this before anyone is signed in, so anon may call it.
-create function section_gen.get_password_login_enabled() returns boolean
-language sql stable security definer set search_path = '' as $$
-  select coalesce((select s.password_login_enabled from section_gen.app_settings s where s.id), true);
+-- "Request access" on the sign-in screen, before anyone is signed in, so anon may call it.
+create function section_gen.request_access(p_email text, p_name text, p_note text) returns text
+language plpgsql security definer set search_path = '' as $$
+declare
+  e text := lower(trim(coalesce(p_email, '')));
+  domains text[];
+begin
+  if e !~ '^[^@\s]+@[^@\s]+\.[^@\s]+$' or length(e) > 254 then
+    raise exception 'Enter a valid email address.';
+  end if;
+  select s.allowed_domains into domains from section_gen.app_settings s where s.id;
+  if not (split_part(e, '@', 2) = any (coalesce(domains, '{}'))) then
+    raise exception 'Imagio is only open to % addresses.', array_to_string(array(select '@' || d from unnest(domains) d), ', ');
+  end if;
+  if exists (select 1 from section_gen.allowed_emails a where e ilike a.pattern) then
+    return 'member';
+  end if;
+  if exists (select 1 from section_gen.access_requests r where r.email = e and r.status = 'pending') then
+    return 'pending';
+  end if;
+  if (select count(*) from section_gen.access_requests r where r.status = 'pending') >= 500 then
+    raise exception 'Too many open requests. Ask an admin directly.';
+  end if;
+  insert into section_gen.access_requests (email, name, note) values (e, left(coalesce(p_name, ''), 120), left(coalesce(p_note, ''), 500));
+  return 'requested';
+end;
 $$;
 
 revoke execute on all functions in schema section_gen from public, anon;
@@ -300,7 +347,17 @@ grant execute on function
   section_gen.request_more(numeric, text), section_gen.decide_request(bigint, boolean, numeric),
   section_gen.usage_by_person(date)
   to authenticated;
-grant execute on function section_gen.get_password_login_enabled() to anon, authenticated;
+grant execute on function section_gen.request_access(text, text, text) to anon, authenticated;
+
+-- For the server's setup-code check: the account id for an email. Service role only.
+create function section_gen.auth_user_id(p_email text) returns uuid
+language sql stable security definer set search_path = '' as $$
+  select u.id from auth.users u where lower(u.email) = lower(p_email) limit 1;
+$$;
+revoke execute on function section_gen.auth_user_id(text) from public, anon, authenticated;
+grant usage on schema section_gen to service_role;
+grant execute on function section_gen.auth_user_id(text) to service_role;
+grant select, insert, update, delete on all tables in schema section_gen to service_role;
 
 -- ---------------------------------------------------------------- triggers
 
@@ -316,6 +373,8 @@ alter table section_gen.role_allowances enable row level security;
 alter table section_gen.user_roles enable row level security;
 alter table section_gen.budget_settings enable row level security;
 alter table section_gen.app_settings enable row level security;
+alter table section_gen.access_requests enable row level security;
+alter table section_gen.setup_codes enable row level security;          -- no policies: server only
 alter table section_gen.projects enable row level security;
 alter table section_gen.sections enable row level security;
 alter table section_gen.templates enable row level security;
@@ -338,6 +397,8 @@ create policy "admins write" on section_gen.budget_settings for update to authen
 
 create policy "admins manage app settings" on section_gen.app_settings for all to authenticated
   using (section_gen.is_admin()) with check (section_gen.is_admin());
+create policy "admins read access requests" on section_gen.access_requests for select to authenticated
+  using (section_gen.is_admin());
 
 create policy "admins manage projects" on section_gen.projects for all to authenticated
   using ((select section_gen.is_admin())) with check ((select section_gen.is_admin()));
@@ -365,7 +426,7 @@ create policy "own or admin read" on section_gen.usage_events for select to auth
 create policy "own or admin read" on section_gen.allowance_requests for select to authenticated
   using (user_id = auth.uid() or section_gen.is_admin());
 
-grant select on section_gen.usage_events, section_gen.allowance_requests to authenticated;
+grant select on section_gen.usage_events, section_gen.allowance_requests, section_gen.access_requests to authenticated;
 grant select, update on section_gen.budget_settings to authenticated;
 grant select, insert, update, delete on
   section_gen.role_allowances, section_gen.user_roles, section_gen.app_settings,

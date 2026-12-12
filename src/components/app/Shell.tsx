@@ -39,6 +39,7 @@ export function Shell({
         { href: "/brand", label: "Brand library" },
         { href: "/images", label: "Image studio" },
         { href: "/pdf", label: "PDF to HTML" },
+        { href: "/admin", label: "Admin" },
       ]
     : [
         { href: "/templates", label: "Templates" },

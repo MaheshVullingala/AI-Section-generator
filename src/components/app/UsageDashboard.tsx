@@ -215,7 +215,7 @@ export function UsageDashboard() {
   );
 }
 
-function AdminDashboard({ month, onChange }: { month: string; onChange: () => void }) {
+export function AdminDashboard({ month, onChange }: { month: string; onChange: () => void }) {
   const [events, setEvents] = useState<UsageEvent[]>([]);
   const [people, setPeople] = useState<Person[]>([]);
   const [roles, setRoles] = useState<RoleAllowance[]>([]);
