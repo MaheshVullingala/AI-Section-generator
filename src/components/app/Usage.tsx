@@ -17,7 +17,7 @@ export function UsageMeter() {
   return (
     <Link
       href="/usage"
-      title={a.limit_usd == null ? `${usd(a.spent_usd)} of Ideaforge usage this month` : `${usd(a.spent_usd)} of your ${usd(a.limit_usd)} Ideaforge allowance this month`}
+      title={a.limit_usd == null ? `${usd(a.spent_usd)} of Imagio usage this month` : `${usd(a.spent_usd)} of your ${usd(a.limit_usd)} Imagio allowance this month`}
       className={cx("flex items-center gap-2 rounded px-2 py-1 font-mono text-[11px] uppercase tracking-wider hover:bg-slate-100", TEXT[level])}
     >
       <span>
@@ -41,7 +41,7 @@ export function AllowanceNotice({ allowance }: { allowance: Allowance | null }) 
   if (level === "over") return <RequestMore allowance={allowance} />;
   return (
     <p className={cx("rounded-sm border-l-2 px-3 py-2 text-xs", level === "high" ? "border-red-600 bg-red-50 text-red-800" : "border-amber-700 bg-amber-50 text-amber-900")}>
-      You&apos;ve used {pct}% of this month&apos;s Ideaforge allowance ({usd(allowance.spent_usd)} of {usd(allowance.limit_usd)}).
+      You&apos;ve used {pct}% of this month&apos;s Imagio allowance ({usd(allowance.spent_usd)} of {usd(allowance.limit_usd)}).
       {level === "high" && " New requests pause at 100% until an admin approves more."}
     </p>
   );
@@ -59,7 +59,7 @@ export function RequestMore({ allowance }: { allowance: Allowance }) {
   if (allowance.pending_usd > 0 || sent)
     return (
       <p className="rounded-sm border-l-2 border-amber-700 bg-amber-50 px-3 py-2 text-xs text-amber-900">
-        You&apos;ve used this month&apos;s Ideaforge allowance. Your request for {usd(sent ? Number(amount) : allowance.pending_usd)} more is waiting for an admin.
+        You&apos;ve used this month&apos;s Imagio allowance. Your request for {usd(sent ? Number(amount) : allowance.pending_usd)} more is waiting for an admin.
       </p>
     );
   const submit = async (e: FormEvent) => {
@@ -81,7 +81,7 @@ export function RequestMore({ allowance }: { allowance: Allowance }) {
   return (
     <form onSubmit={submit} className="space-y-2 rounded-sm border-l-2 border-red-600 bg-red-50 px-3 py-2 text-xs text-red-800">
       <p>
-        You&apos;ve used this month&apos;s Ideaforge allowance ({usd(allowance.spent_usd)} of {usd(allowance.limit_usd)}). Ask an admin for more to keep going.
+        You&apos;ve used this month&apos;s Imagio allowance ({usd(allowance.spent_usd)} of {usd(allowance.limit_usd)}). Ask an admin for more to keep going.
       </p>
       <div className="flex flex-wrap items-center gap-2">
         <label className="flex items-center gap-1">

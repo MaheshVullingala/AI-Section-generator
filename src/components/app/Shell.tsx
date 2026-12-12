@@ -57,7 +57,7 @@ export function Shell({
         <div className={cx("mx-auto flex min-h-16 flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2 sm:px-6", !wide && "max-w-[1360px]")}>
           <Link
             href={isAdmin ? "/" : "/templates"}
-            aria-label="Ideaforge home"
+            aria-label="Imagio home"
             className={cx("flex items-center gap-2.5 text-[20px]", hero ? "text-[var(--f-hero-ink)]" : "text-slate-900")}
           >
             <Logo size={28} />
