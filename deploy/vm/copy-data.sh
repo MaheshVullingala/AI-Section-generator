@@ -44,8 +44,8 @@ USERS_SQL="
      or exists (select 1 from section_gen.allowed_emails a where u.email ilike a.pattern)"
 
 echo "1/2 Copying sign-in accounts..."
-old -c "\\copy (select instance_id, id, aud, role, email, encrypted_password, email_confirmed_at, raw_app_meta_data, raw_user_meta_data, created_at, updated_at from auth.users where id in ($USERS_SQL)) to stdout with csv" \
-  | new -c "\\copy auth.users (instance_id, id, aud, role, email, encrypted_password, email_confirmed_at, raw_app_meta_data, raw_user_meta_data, created_at, updated_at) from stdin with csv"
+old -c "\\copy (select instance_id, id, aud, role, email, encrypted_password, email_confirmed_at, raw_app_meta_data, raw_user_meta_data, created_at, updated_at, '', '', '', '' from auth.users where id in ($USERS_SQL)) to stdout with csv" \
+  | new -c "\\copy auth.users (instance_id, id, aud, role, email, encrypted_password, email_confirmed_at, raw_app_meta_data, raw_user_meta_data, created_at, updated_at, confirmation_token, recovery_token, email_change_token_new, email_change) from stdin with csv"
 old -c "\\copy (select provider_id, user_id, identity_data, provider, created_at, updated_at from auth.identities where user_id in ($USERS_SQL)) to stdout with csv" \
   | new -c "\\copy auth.identities (provider_id, user_id, identity_data, provider, created_at, updated_at) from stdin with csv"
 
