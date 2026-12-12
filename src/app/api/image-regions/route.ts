@@ -1,7 +1,8 @@
 import { complete, errorMessage, imagesFromDataUrls, REFINE_MODEL } from "@/lib/claude";
 import { cleanRegions } from "@/lib/interactive/types";
 import { authorize } from "@/lib/server/auth";
-import { checkAllowance, usageRecorder } from "@/lib/server/usage";
+import { imageRegionsRequest, readJson } from "@/lib/server/request";
+import { checkAllowance, ESTIMATE_USD, usageRecorder } from "@/lib/server/usage";
 
 export const maxDuration = 300;
 
@@ -31,11 +32,13 @@ const AMBIENT = ["tilt", "sweep", "scan", "zoom", "pulse"];
 export async function POST(request: Request) {
   const auth = await authorize(request, { admin: true });
   if ("denied" in auth) return auth.denied;
-  const check = await checkAllowance(auth.member);
+  const parsed = await readJson(request, imageRegionsRequest);
+  if ("denied" in parsed) return parsed.denied;
+  const body = parsed.data;
+  const check = await checkAllowance(auth.member, ESTIMATE_USD.light);
   if ("denied" in check) return check.denied;
   const usage = usageRecorder(auth.member, {});
   try {
-    const body = (await request.json()) as { image?: string; width?: number; height?: number; note?: string };
     const images = imagesFromDataUrls(body.image ? [body.image] : []);
     const w = Math.round(Number(body.width) || 0);
     const h = Math.round(Number(body.height) || 0);
