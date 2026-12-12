@@ -1,7 +1,8 @@
 import { complete, errorMessage, REFINE_MODEL } from "@/lib/claude";
 import { normalizeScene } from "@/lib/scene/validate";
 import { authorize } from "@/lib/server/auth";
-import { checkAllowance, usageRecorder } from "@/lib/server/usage";
+import { readJson, templateSlotsRequest } from "@/lib/server/request";
+import { checkAllowance, ESTIMATE_USD, usageRecorder } from "@/lib/server/usage";
 import { cleanSlots, sceneOutline } from "@/lib/template/propose";
 import { fieldKey, type TemplateSlots } from "@/lib/template/types";
 
@@ -34,11 +35,13 @@ Answer with this JSON and nothing else:
 export async function POST(request: Request) {
   const auth = await authorize(request, { admin: true });
   if ("denied" in auth) return auth.denied;
-  const check = await checkAllowance(auth.member);
+  const parsed = await readJson(request, templateSlotsRequest);
+  if ("denied" in parsed) return parsed.denied;
+  const body = parsed.data;
+  const check = await checkAllowance(auth.member, ESTIMATE_USD.light);
   if ("denied" in check) return check.denied;
   const usage = usageRecorder(auth.member, {});
   try {
-    const body = (await request.json()) as { scene?: unknown; slots?: unknown };
     const scene = normalizeScene(body.scene);
     const draft = cleanSlots(body.slots, scene);
     const text = await complete({

@@ -1,8 +1,9 @@
 import { type CallUsage, complete, ENHANCE_MODEL, errorMessage } from "@/lib/claude";
-import { checkAllowance, usageRecorder } from "@/lib/server/usage";
+import { checkAllowance, ESTIMATE_USD, usageRecorder } from "@/lib/server/usage";
 import { isIntensity } from "@/lib/catalog";
 import { checkIntent, ENHANCE_SYSTEM, enhancePrompt, parseEnhanceResponse, promptQuality, restoreMissing } from "@/lib/refine/brief";
 import { authorize } from "@/lib/server/auth";
+import { enhanceRequest, readJson } from "@/lib/server/request";
 import type { Project } from "@/lib/types";
 
 export const maxDuration = 60;
@@ -25,13 +26,13 @@ interface EnhanceRequest {
 export async function POST(request: Request) {
   const auth = await authorize(request, { admin: true });
   if ("denied" in auth) return auth.denied;
-  const body = (await request.json()) as EnhanceRequest;
-  const prompt = body.prompt?.trim();
-  if (!body.project || !prompt) return Response.json({ error: "project and prompt are required" }, { status: 400 });
-  if (prompt.length > 20_000) return Response.json({ error: "That prompt is too long to enhance. Shorten it, or generate without enhancing." }, { status: 413 });
+  const parsed = await readJson(request, enhanceRequest);
+  if ("denied" in parsed) return parsed.denied;
+  const body = parsed.data as unknown as EnhanceRequest;
+  const prompt = parsed.data.prompt;
   const intensity = isIntensity(body.intensity) ? body.intensity : "balanced";
   const quality = promptQuality(prompt);
-  const check = await checkAllowance(auth.member);
+  const check = await checkAllowance(auth.member, ESTIMATE_USD.enhance);
   if ("denied" in check) return check.denied;
   const recorder = usageRecorder(auth.member, { projectId: body.project.id });
   const calls: CallUsage[] = [];
@@ -48,7 +49,7 @@ export async function POST(request: Request) {
         intensity,
         imageCount: body.imageCount,
         linkCount: body.linkCount,
-        avoid: Array.isArray(body.avoid) ? body.avoid.filter((s) => typeof s === "string").slice(0, 8) : undefined,
+        avoid: body.avoid,
       }),
       maxTokens: 4000,
       onUsage: (u, label) => {

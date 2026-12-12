@@ -16,25 +16,46 @@ export async function getAllowance(member: Member): Promise<Allowance | null> {
   return data as Allowance;
 }
 
-/** True when the person has used their whole allowance (a null limit means no limit). */
-export function isOverAllowance(a: Allowance | null): boolean {
-  return !!a && a.limit_usd != null && a.spent_usd >= a.limit_usd;
+/**
+ * Rough cost of one request of each kind, in USD, used as headroom before the call starts.
+ * Cost is only known after Claude answers, so without this a person with $0.05 left could
+ * start several designs at once and go well over. Kept on the low side of typical so people
+ * aren't blocked early; the real cost is still recorded afterwards.
+ */
+export const ESTIMATE_USD = {
+  brief: 0.02,
+  enhance: 0.01,
+  design: 0.15,
+  designPremium: 0.4,
+  refine: 0.08,
+  refinePremium: 0.25,
+  light: 0.03,
+  pdfPages: 0.1,
+  pdfPagesPremium: 0.3,
+} as const;
+
+/**
+ * True when the person has used their whole allowance, or would go over it with a request
+ * expected to cost `estimateUsd` (a null limit means no limit).
+ */
+export function isOverAllowance(a: Allowance | null, estimateUsd = 0): boolean {
+  return !!a && a.limit_usd != null && (a.spent_usd >= a.limit_usd || a.spent_usd + Math.max(0, estimateUsd) > a.limit_usd);
 }
 
 /**
- * Checks the allowance before a Claude call. Returns a 402 Response when it's used up;
- * the browser then offers to ask an admin for more.
+ * Checks the allowance before a Claude call. Returns a 402 Response when it's used up, or when
+ * what's left won't cover this request; the browser then offers to ask an admin for more.
  */
-export async function checkAllowance(member: Member): Promise<{ denied: Response } | { allowance: Allowance | null }> {
+export async function checkAllowance(member: Member, estimateUsd = 0): Promise<{ denied: Response } | { allowance: Allowance | null }> {
   const allowance = await getAllowance(member);
-  if (isOverAllowance(allowance)) {
+  if (isOverAllowance(allowance, estimateUsd)) {
     const pending = (allowance?.pending_usd ?? 0) > 0;
+    const usedUp = isOverAllowance(allowance);
+    const what = usedUp ? "You've used this month's Imagio allowance." : "There isn't enough left of this month's Imagio allowance for this request.";
     return {
       denied: Response.json(
         {
-          error: pending
-            ? "You've used this month's Imagio allowance. Your request for more is waiting for an admin."
-            : "You've used this month's Imagio allowance. Ask an admin for more to keep going.",
+          error: pending ? `${what} Your request for more is waiting for an admin.` : `${what} Ask an admin for more to keep going.`,
           code: "allowance_exceeded",
           allowance,
         },

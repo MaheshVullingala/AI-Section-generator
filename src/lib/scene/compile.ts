@@ -1,3 +1,4 @@
+import { sanitizeSvg } from "./svg";
 import type { SectionCode } from "../types";
 import { brandElement } from "../brand/elements";
 import { brandCss, brandMotion, brandSvg, validMotion } from "../brand/motions";
@@ -208,7 +209,7 @@ function renderNode(node: SceneNode, rootClass: string, isRoot: boolean, opts: C
   const attrStr = [`class="${escapeHtml(classes.join(" "))}"`, ...Object.entries(attrs).map(([k, v]) => (v === "" ? k : `${k}="${escapeHtml(v)}"`))].join(" ");
 
   if (tag === "svg") {
-    const raw = (node.svg || "").replace(/<script[\s\S]*?<\/script>/gi, "").replace(/\son\w+="[^"]*"/gi, "");
+    const raw = sanitizeSvg(node.svg || "");
     const inner = raw.replace(/^\s*<svg[^>]*>|<\/svg>\s*$/g, "");
     const own = raw.match(/^\s*<svg([^>]*)>/)?.[1] ?? ' viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"';
     const cleanedOwn = own.replace(/\sclass="[^"]*"/, "");

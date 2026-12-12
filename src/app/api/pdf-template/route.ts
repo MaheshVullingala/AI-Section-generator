@@ -1,7 +1,8 @@
 import { complete, designModel, errorMessage, imagesFromDataUrls } from "@/lib/claude";
 import { cleanRoles, cleanStyle, cleanTemplateCss, DEFAULT_STYLE, ROLES } from "@/lib/pdf/templates";
 import { authorize } from "@/lib/server/auth";
-import { checkAllowance, usageRecorder } from "@/lib/server/usage";
+import { pdfTemplateRequest, readJson } from "@/lib/server/request";
+import { checkAllowance, ESTIMATE_USD, usageRecorder } from "@/lib/server/usage";
 import type { DesignSystem } from "@/lib/types";
 
 export const maxDuration = 300;
@@ -54,17 +55,14 @@ Answer with this JSON and nothing else:
 export async function POST(request: Request) {
   const auth = await authorize(request, { admin: true });
   if ("denied" in auth) return auth.denied;
-  const check = await checkAllowance(auth.member);
-  if ("denied" in check) return check.denied;
-  let body: { designSystem?: DesignSystem; pages?: string[]; outline?: string; note?: string; premium?: boolean; projectId?: string };
-  try {
-    body = await request.json();
-  } catch {
-    return Response.json({ error: "Send the request as JSON." }, { status: 400 });
-  }
-  const ds = body.designSystem;
+  const parsed = await readJson(request, pdfTemplateRequest);
+  if ("denied" in parsed) return parsed.denied;
+  const body = parsed.data;
+  const ds = body.designSystem as unknown as DesignSystem;
   if (!ds || typeof ds.colors !== "object" || !Object.keys(ds.colors).length) return Response.json({ error: "Send the project's design system." }, { status: 400 });
   const premium = !!body.premium;
+  const check = await checkAllowance(auth.member, premium ? ESTIMATE_USD.designPremium : ESTIMATE_USD.design);
+  if ("denied" in check) return check.denied;
   const usage = usageRecorder(auth.member, { label: "pdf-template", premium, projectId: body.projectId });
   try {
     const text = await complete({
