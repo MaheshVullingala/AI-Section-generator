@@ -18,6 +18,9 @@ const securityHeaders = [
 ];
 
 const nextConfig: NextConfig = {
+  // Builds a self-contained server in .next/standalone, used by the Dockerfile for the VM.
+  // Vercel ignores this setting.
+  output: "standalone",
   poweredByHeader: false,
   cacheComponents: true,
   partialPrefetching: true,

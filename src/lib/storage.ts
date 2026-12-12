@@ -109,7 +109,7 @@ function check<T>(res: { data: T | null; error: { message: string } | null }): T
   return res.data as T;
 }
 
-/** Shared store in the section_gen schema of content-intake's Supabase project. */
+/** Shared store in the section_gen schema of Imagio's Supabase database. */
 export const supabaseStore: Store = {
   async listProjects() {
     return check(await sg().from("projects").select("data").order("updated_at", { ascending: false }))!.map((r: Row<Project>) => r.data);

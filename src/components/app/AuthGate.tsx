@@ -25,9 +25,8 @@ export const useRole = () => useContext(RoleContext);
 const VIEW_KEY = "forma.viewAsUser";
 
 /**
- * Sign-in gate. Uses the same Supabase accounts as content-intake (email + password,
- * or an emailed sign-in link when password login is turned off there). It never creates
- * accounts: new people are added in content-intake. With no Supabase env, the app runs open.
+ * Sign-in gate for Imagio's own Supabase accounts (email + password; new people request
+ * access and set a password with an admin's one-time code). With no Supabase env, the app runs open.
  */
 export function AuthGate({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
@@ -77,7 +76,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
     return (
       <Centered title="No access yet">
         <p className="text-sm text-slate-600">
-          You&apos;re signed in as <strong>{session?.user.email}</strong>, but this account isn&apos;t on Imagio&apos;s access list. Ask Mahesh to add you.
+          You&apos;re signed in as <strong>{session?.user.email}</strong>, but this account isn&apos;t on Imagio&apos;s access list. Ask an admin to add you on the Admin page.
         </p>
         <button className="mt-4 text-sm font-medium text-indigo-600 hover:underline" onClick={() => supabase!.auth.signOut()}>
           Sign in with another account
@@ -108,70 +107,130 @@ function Centered({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
+const fieldCls =
+  "w-full rounded border border-slate-300 bg-slate-50 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-600/20";
+
+function TextField({ label, ...p }: { label: string } & React.InputHTMLAttributes<HTMLInputElement>) {
+  return (
+    <label className="block text-sm">
+      <span className="mb-1 block font-medium text-slate-700">{label}</span>
+      <input {...p} className={fieldCls} />
+    </label>
+  );
+}
+
+/**
+ * No email is ever sent. New people request access; an admin approves them and passes on a
+ * one-time 6-digit setup code by hand; they use it once to set a password.
+ */
 function SignIn() {
+  const [mode, setMode] = useState<"password" | "setup" | "request">("password");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [passwordEnabled, setPasswordEnabled] = useState(true);
-  const [mode, setMode] = useState<"password" | "link">("password");
+  const [confirm, setConfirm] = useState("");
+  const [code, setCode] = useState("");
+  const [name, setName] = useState("");
+  const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [sent, setSent] = useState(false);
-
-  useEffect(() => {
-    // Same switch content-intake uses to turn password login on or off.
-    supabase!.rpc("get_password_login_enabled").then(({ data, error }) => {
-      if (!error && data === false) {
-        setPasswordEnabled(false);
-        setMode("link");
-      }
-    });
-  }, []);
+  const [done, setDone] = useState("");
+  const addr = email.trim().toLowerCase();
+  const go = (m: typeof mode) => {
+    setMode(m);
+    setError("");
+    setPassword("");
+    setConfirm("");
+  };
 
   async function submit(e: FormEvent) {
     e.preventDefault();
     setBusy(true);
     setError("");
-    const addr = email.trim().toLowerCase();
-    const res =
-      mode === "password"
-        ? await supabase!.auth.signInWithPassword({ email: addr, password })
-        : await supabase!.auth.signInWithOtp({ email: addr, options: { shouldCreateUser: false, emailRedirectTo: window.location.origin } });
-    setBusy(false);
-    if (res.error) setError(res.error.message === "Invalid login credentials" ? "That email and password don't match." : res.error.message);
-    else if (mode === "link") setSent(true);
+    try {
+      if (mode === "password") {
+        const res = await supabase!.auth.signInWithPassword({ email: addr, password });
+        if (res.error) setError(res.error.message === "Invalid login credentials" ? "That email and password don't match." : res.error.message);
+      } else if (mode === "setup") {
+        if (password !== confirm) return setError("The two passwords don't match.");
+        const res = await fetch("/api/auth/setup", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: addr, code, password }) });
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok) return setError(json.error ?? "Couldn't set up your account.");
+        const signIn = await supabase!.auth.signInWithPassword({ email: addr, password });
+        if (signIn.error) setError(`Your password is set. Sign in with it now. (${signIn.error.message})`);
+      } else {
+        const { data, error } = await sg().rpc("request_access", { p_email: addr, p_name: name.trim(), p_note: note.trim() });
+        if (error) return setError(error.message);
+        setDone(
+          data === "member"
+            ? "You already have access. Sign in with your password, or use the setup code an admin gave you."
+            : "Thanks. An admin will review your request. Once approved, they'll send you a 6-digit setup code themselves.",
+        );
+      }
+    } finally {
+      setBusy(false);
+    }
   }
 
-  if (sent)
+  if (done)
     return (
-      <Centered title="Check your email">
-        <p className="text-sm text-slate-600">We sent a sign-in link to {email}. Open it on this device to continue.</p>
+      <Centered title={mode === "request" ? "Request sent" : "Done"}>
+        <p className="text-sm text-slate-600">{done}</p>
+        <button className="mt-4 text-sm font-medium text-indigo-600 hover:underline" onClick={() => { setDone(""); go("password"); }}>
+          Back to sign in
+        </button>
       </Centered>
     );
 
+  const title = mode === "password" ? "Sign in" : mode === "setup" ? "Set up your account" : "Request access";
+  const intro =
+    mode === "password"
+      ? "Use your Imagio email and password."
+      : mode === "setup"
+        ? "Enter the 6-digit code an admin gave you and choose a password. The code works once."
+        : "Tell us who you are. An admin reviews every request.";
   return (
-    <Centered title="Sign in">
-      <p className="mb-4 text-sm text-slate-600">Use your content-intake account.</p>
+    <Centered title={title}>
+      <p className="mb-4 text-sm text-slate-600">{intro}</p>
       <form onSubmit={submit} className="space-y-3">
-        <label className="block text-sm">
-          <span className="mb-1 block font-medium text-slate-700">Work email</span>
-          <input type="email" required autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} className="w-full rounded border border-slate-300 bg-slate-50 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-600/20" />
-        </label>
-        {mode === "password" && (
-          <label className="block text-sm">
-            <span className="mb-1 block font-medium text-slate-700">Password</span>
-            <input type="password" required autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} className="w-full rounded border border-slate-300 bg-slate-50 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-600/20" />
-          </label>
+        <TextField label="Work email" type="email" required autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} />
+        {mode === "password" && <TextField label="Password" type="password" required autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />}
+        {mode === "setup" && (
+          <>
+            <TextField label="Setup code" required inputMode="numeric" autoComplete="one-time-code" pattern="\d{6}" maxLength={6} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} />
+            <TextField label="New password" type="password" required minLength={10} autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} />
+            <TextField label="Repeat the password" type="password" required autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} />
+            <p className="text-xs text-slate-500">At least 10 characters, with letters and a number.</p>
+          </>
+        )}
+        {mode === "request" && (
+          <>
+            <TextField label="Your name" required maxLength={120} value={name} onChange={(e) => setName(e.target.value)} />
+            <TextField label="Team or reason (optional)" maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} />
+          </>
         )}
         {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
         <button disabled={busy} className="f-spark w-full rounded-lg px-3 py-2.5 text-sm font-bold disabled:opacity-60">
-          {busy ? "Signing in…" : mode === "password" ? "Sign in" : "Email me a sign-in link"}
+          {busy ? "One moment…" : mode === "password" ? "Sign in" : mode === "setup" ? "Set password and sign in" : "Send request"}
         </button>
       </form>
-      {passwordEnabled && (
-        <button type="button" className="mt-3 text-sm text-indigo-600 hover:underline" onClick={() => { setMode(mode === "password" ? "link" : "password"); setError(""); }}>
-          {mode === "password" ? "Email me a sign-in link instead" : "Use my password"}
-        </button>
-      )}
+      <div className="mt-4 flex flex-col items-start gap-1.5 text-sm">
+        {mode !== "password" && (
+          <button type="button" className="text-indigo-600 hover:underline" onClick={() => go("password")}>
+            I have a password
+          </button>
+        )}
+        {mode !== "setup" && (
+          <button type="button" className="text-indigo-600 hover:underline" onClick={() => go("setup")}>
+            I have a setup code
+          </button>
+        )}
+        {mode !== "request" && (
+          <button type="button" className="text-indigo-600 hover:underline" onClick={() => go("request")}>
+            New here? Request access
+          </button>
+        )}
+        {mode === "password" && <p className="text-xs text-slate-500">Forgot your password? Ask an admin for a new setup code.</p>}
+      </div>
     </Centered>
   );
 }
