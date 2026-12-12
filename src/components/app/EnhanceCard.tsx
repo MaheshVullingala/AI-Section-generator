@@ -145,7 +145,7 @@ export function EnhanceCard({
       {result.suggestions.length > 0 && (
         <div className="space-y-1.5">
           <p className="text-sm font-medium text-slate-800">
-            Ideas from Ideaforge <span className="font-normal text-slate-500">(off until you turn them on)</span>
+            Ideas from Imagio <span className="font-normal text-slate-500">(off until you turn them on)</span>
           </p>
           <div className="flex flex-wrap gap-2">
             {result.suggestions.map((s) => (

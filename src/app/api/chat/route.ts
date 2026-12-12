@@ -150,7 +150,7 @@ export async function POST(request: Request) {
       log("asked questions");
       return reply({ type: "questions", message, questions });
     }
-    if (!briefRaw) throw new Error("Ideaforge didn't return a brief or questions. Try sending your message again.");
+    if (!briefRaw) throw new Error("Imagio didn't return a brief or questions. Try sending your message again.");
     const brief = JSON.parse(briefRaw.slice(briefRaw.indexOf("{"), briefRaw.lastIndexOf("}") + 1)) as Record<string, unknown>;
     const spec = specFromBrief(project, brief, section.spec);
     log("brief written");

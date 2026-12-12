@@ -83,12 +83,12 @@ function sparkPath(cx: number, cy: number, r: number) {
 }
 
 /**
- * Ideaforge mark: the letters i and f joined by one crossbar on a rounded tile,
- * with a spark as the dot of the i. The tile uses the active theme's gradient.
+ * Imagio mark ("Spark i"): a lowercase i on a rounded tile, with a four-point
+ * spark as its dot. The tile uses the active theme's gradient.
  * The same artwork is in src/app/icon.svg (favicon), with Cadence Cool colours.
  */
 export function Logo({ size = 24, className }: { size?: number; className?: string }) {
-  const id = `if-${useId().replace(/:/g, "")}`;
+  const id = `im-${useId().replace(/:/g, "")}`;
   return (
     <svg width={size} height={size} viewBox="0 0 64 64" className={className} aria-hidden>
       <defs>
@@ -99,21 +99,19 @@ export function Logo({ size = 24, className }: { size?: number; className?: stri
       </defs>
       <rect x="2" y="2" width="60" height="60" rx="15" fill={`url(#${id})`} />
       <g fill="#fff">
-        <rect x="17" y="27" width="8" height="23" rx="2" />
-        <path d="M33 50V22c0-6 4-10 10-10h4v8h-3c-2 0-3 1-3 3v27z" />
-        <rect x="13" y="27" width="34" height="7" rx="2" />
-        <path d={sparkPath(21, 17, 6)} />
+        <rect x="26.5" y="28" width="11" height="24" rx="3.5" />
+        <path d={sparkPath(32, 16.5, 9)} />
       </g>
     </svg>
   );
 }
 
-/** "Ideaforge" set as the logo wordmark: Idea in medium weight, forge in extra bold. */
+/** "Imagio" set as the logo wordmark: Imag in medium weight, io in extra bold. */
 export function Wordmark({ className }: { className?: string }) {
   return (
     <span className={cx("font-display tracking-tight", className)}>
-      <span className="font-medium">Idea</span>
-      <span className="font-extrabold">forge</span>
+      <span className="font-medium">Imag</span>
+      <span className="font-extrabold">io</span>
     </span>
   );
 }

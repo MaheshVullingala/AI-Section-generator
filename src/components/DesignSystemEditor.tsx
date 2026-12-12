@@ -221,7 +221,7 @@ export function DesignSystemEditor({ value, onChange }: { value: DesignSystem; o
             })}
           </div>
         </Field>
-        <Field label="Brand notes" help="Tone of voice, do's and don'ts, imagery style, anything Ideaforge should respect.">
+        <Field label="Brand notes" help="Tone of voice, do's and don'ts, imagery style, anything Imagio should respect.">
           <Textarea value={value.brandNotes} onChange={(e) => onChange({ ...value, brandNotes: e.target.value })} className="min-h-32" />
         </Field>
       </div>

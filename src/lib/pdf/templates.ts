@@ -35,7 +35,7 @@ export interface PdfTemplate {
   id: string;
   name: string;
   description: string;
-  /** Built-in templates come with Ideaforge; custom ones are saved on a project. */
+  /** Built-in templates come with Imagio; custom ones are saved on a project. */
   kind: "builtin" | "custom";
   style: PdfStyle;
   /** Role -> design-system colour name. Missing roles are picked from the design system. */

@@ -93,6 +93,6 @@ export function parseSceneJson(text: string): Scene {
   // Tolerate code fences or stray text around the JSON.
   const start = text.indexOf("{");
   const end = text.lastIndexOf("}");
-  if (start < 0 || end <= start) throw new Error("Ideaforge's response did not contain a design.");
+  if (start < 0 || end <= start) throw new Error("Imagio's response did not contain a design.");
   return normalizeScene(JSON.parse(text.slice(start, end + 1)));
 }

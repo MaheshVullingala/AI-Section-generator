@@ -77,7 +77,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
     return (
       <Centered title="No access yet">
         <p className="text-sm text-slate-600">
-          You&apos;re signed in as <strong>{session?.user.email}</strong>, but this account isn&apos;t on Ideaforge&apos;s access list. Ask Mahesh to add you.
+          You&apos;re signed in as <strong>{session?.user.email}</strong>, but this account isn&apos;t on Imagio&apos;s access list. Ask Mahesh to add you.
         </p>
         <button className="mt-4 text-sm font-medium text-indigo-600 hover:underline" onClick={() => supabase!.auth.signOut()}>
           Sign in with another account
@@ -100,7 +100,7 @@ function Centered({ title, children }: { title: string; children: ReactNode }) {
           <Logo size={30} />
           <Wordmark />
         </div>
-        <p className="sg-label -mt-3 mb-5">Ideas forged into experiences</p>
+        <p className="sg-label -mt-3 mb-5">Imagination to experience</p>
         <h1 className="mb-2 text-lg font-semibold text-slate-900">{title}</h1>
         {children}
       </div>
@@ -183,7 +183,7 @@ export function AccountMenu() {
   const toggle = role.realAdmin ? (
     <button
       className={`rounded-full px-2.5 py-1 font-medium ${role.viewAsUser ? "bg-amber-100 text-amber-800" : "hover:bg-[color-mix(in_srgb,currentColor_12%,transparent)]"}`}
-      title="See Ideaforge the way users do: templates and their own sections only"
+      title="See Imagio the way users do: templates and their own sections only"
       onClick={() => role.setViewAsUser(!role.viewAsUser)}
     >
       {role.viewAsUser ? "Viewing as user · back to admin" : "View as user"}

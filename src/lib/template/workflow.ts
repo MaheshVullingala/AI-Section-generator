@@ -13,7 +13,7 @@ const comment = (by: string, text: string, kind: ReviewComment["kind"]): ReviewC
 /** Sends the section's newest version for review, with a first draft of its editable parts. */
 export function submitForReview(section: Section, project: Project, by: string, note = ""): Section {
   const v = section.versions[section.versions.length - 1];
-  if (!v?.scene) throw new Error("Only editable designs can become templates. Make a change with Ideaforge first to turn this version into an editable one.");
+  if (!v?.scene) throw new Error("Only editable designs can become templates. Make a change with Imagio first to turn this version into an editable one.");
   const prev = section.review;
   // Keep the reviewer's work when the same design is sent again; start over for a new version.
   const sameVersion = prev?.versionId === v.id;

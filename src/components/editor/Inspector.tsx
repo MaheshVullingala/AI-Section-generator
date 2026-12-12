@@ -221,7 +221,7 @@ export function Inspector({
       )}
 
       {onAskClaude ? (
-        <Section title="Ask Ideaforge">
+        <Section title="Ask Imagio">
           <Textarea
             value={ask}
             onChange={(e) => setAsk(e.target.value)}
@@ -236,12 +236,12 @@ export function Inspector({
               setAsk("");
             }}
           >
-            {asking && <Spinner />} {asking ? "Ideaforge is editing…" : "Ask Ideaforge"}
+            {asking && <Spinner />} {asking ? "Imagio is editing…" : "Ask Imagio"}
           </Button>
         </Section>
       ) : onAskInChat ? (
         <p className="rounded bg-indigo-50 px-3 py-2 text-sm text-slate-700">
-          To have Ideaforge change just this {node.name || node.tag}, type in the chat. It&apos;s targeting this element now.{" "}
+          To have Imagio change just this {node.name || node.tag}, type in the chat. It&apos;s targeting this element now.{" "}
           <button type="button" onClick={onAskInChat} className="font-medium text-indigo-600 underline">
             Go to chat
           </button>

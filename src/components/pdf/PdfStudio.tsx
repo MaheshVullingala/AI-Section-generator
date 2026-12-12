@@ -406,7 +406,7 @@ export function PdfStudio() {
           {t ? <TemplateSwatch template={t} /> : <span className="grid h-14 place-items-center rounded-lg border border-dashed border-indigo-300 text-2xl text-indigo-500">+</span>}
           <span className="mt-2 block text-sm font-semibold text-slate-900">{t ? t.name : "New template"}</span>
           <span className="mt-0.5 block text-xs leading-snug text-slate-500">
-            {t ? t.description : "Ideaforge designs one from this project's design system and the first PDF, and saves it for reuse."}
+            {t ? t.description : "Imagio designs one from this project's design system and the first PDF, and saves it for reuse."}
           </span>
         </button>
         {t?.kind === "custom" && (
@@ -421,7 +421,7 @@ export function PdfStudio() {
   return (
     <div className="space-y-5">
       <p className="max-w-3xl text-slate-600">
-        Upload PDFs and pick a template. Ideaforge reads every page, keeping the text, tables, specs and figures, and the template turns them into an on-brand web page. Each one is saved
+        Upload PDFs and pick a template. Imagio reads every page, keeping the text, tables, specs and figures, and the template turns them into an on-brand web page. Each one is saved
         as a page in the project. You can edit it, switch templates and export it here without spending more.
       </p>
       {error && (
@@ -458,7 +458,7 @@ export function PdfStudio() {
             className="grid w-full place-items-center rounded-xl border-2 border-dashed border-slate-300 bg-slate-50 px-4 py-8 text-center hover:border-indigo-400 hover:bg-indigo-50/40"
           >
             <span className="text-sm font-semibold text-slate-800">Drop PDFs here, or click to choose</span>
-            <span className="mt-1 text-xs text-slate-500">Several at once is fine. Up to {MAX_PAGES} pages each. The PDF stays in your browser; only page pictures and text go to Ideaforge.</span>
+            <span className="mt-1 text-xs text-slate-500">Several at once is fine. Up to {MAX_PAGES} pages each. The PDF stays in your browser; only page pictures and text go to Imagio.</span>
           </button>
           {items.length > 0 && (
             <ul className="divide-y divide-slate-100 rounded-xl border border-slate-200">
@@ -501,7 +501,7 @@ export function PdfStudio() {
                 ))}
               </Select>
             </Field>
-            <Field label="Notes for Ideaforge (optional)" help="e.g. Skip the ordering page.">
+            <Field label="Notes for Imagio (optional)" help="e.g. Skip the ordering page.">
               <Input value={note} onChange={(e) => setNote(e.target.value.slice(0, 600))} disabled={running} />
             </Field>
           </div>

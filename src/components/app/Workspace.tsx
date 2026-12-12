@@ -186,7 +186,7 @@ function ChatBubble({ m, onPickQuestion }: { m: ChatMessage; onPickQuestion?: (q
           <ul className="flex flex-wrap gap-1.5">
             {m.brand.map((b) => (
               <li key={b.element} className="rounded-full bg-indigo-50 px-2 py-0.5 text-[11px] font-medium text-indigo-800">
-                ◇ {brandElement(b.element)?.name ?? b.element} · {brandMotion(b.motion)?.label ?? "Ideaforge chooses"}
+                ◇ {brandElement(b.element)?.name ?? b.element} · {brandMotion(b.motion)?.label ?? "Imagio chooses"}
               </li>
             ))}
           </ul>
@@ -264,7 +264,7 @@ function BrandPicker({ offered, initial, onAdd, onCancel }: { offered: typeof BR
           );
         })}
       </div>
-      <p className="mt-2 text-xs text-slate-500">Ideaforge places each one where it fits. You can pick a motion for each after adding.</p>
+      <p className="mt-2 text-xs text-slate-500">Imagio places each one where it fits. You can pick a motion for each after adding.</p>
       <div className="mt-2 flex justify-end gap-2">
         <Button type="button" variant="ghost" className="px-2 py-1 text-xs" onClick={onCancel}>
           Cancel
@@ -679,7 +679,7 @@ export function Workspace({ sectionId }: { sectionId: string }) {
         <aside className="f-panel flex max-h-[80vh] flex-col overflow-hidden lg:sticky lg:top-20 lg:h-[calc(100vh-6rem)] lg:max-h-none" aria-label="Chat">
           <div className="flex items-center gap-2.5 border-b border-slate-200 px-4 py-3">
             <Cube size={20} tone={3} />
-            <h2 className="font-display text-[15px] font-bold text-slate-900">Ideaforge</h2>
+            <h2 className="font-display text-[15px] font-bold text-slate-900">Imagio</h2>
             {focus && <span className="ml-auto truncate text-xs text-slate-500">Editing: {focusName}</span>}
           </div>
           <div ref={listRef} className="flex-1 space-y-3 overflow-y-auto p-4" aria-live="polite">
@@ -790,7 +790,7 @@ export function Workspace({ sectionId }: { sectionId: string }) {
                       onChange={(e) => setBrand(brand.map((x) => (x.element === b.element ? { ...x, motion: e.target.value } : x)))}
                       className="rounded border border-slate-300 bg-white px-1.5 py-0.5 font-mono text-[11px]"
                     >
-                      <option value="auto">Let Ideaforge choose</option>
+                      <option value="auto">Let Imagio choose</option>
                       {motionsFor(b.element).map((m) => (
                         <option key={m.id} value={m.id}>
                           {m.letter === "–" ? m.label : `${m.letter}. ${m.label}`}
@@ -950,7 +950,7 @@ export function Workspace({ sectionId }: { sectionId: string }) {
                 <Card className="grid min-h-80 place-items-center border-dashed text-center">
                   <div className="max-w-md space-y-2">
                     <p className="font-display text-xl font-bold text-slate-900">Your 3 designs will appear here</p>
-                    <p className="text-sm text-slate-600">Describe the section in the chat. Reference images and links help Ideaforge match the look you want.</p>
+                    <p className="text-sm text-slate-600">Describe the section in the chat. Reference images and links help Imagio match the look you want.</p>
                   </div>
                 </Card>
               )}

@@ -53,7 +53,7 @@ function SectionThumb({ section, project, className }: { section: Section; proje
   );
 }
 
-/** Three option cards fanning out over the brand cubes: what Ideaforge does, at a glance. */
+/** Three option cards fanning out over the brand cubes: what Imagio does, at a glance. */
 function HeroArt() {
   const card = (variant: 0 | 1 | 2) => (
     <div className="h-full w-full overflow-hidden rounded-xl bg-[#fff] p-3 shadow-[0_18px_40px_rgb(0_0_0/0.3)]">
@@ -219,7 +219,7 @@ export function Home() {
             </p>
             <h1 className="font-display text-[clamp(32px,4.2vw,48px)] font-bold leading-[1.06] tracking-[-0.025em]">What are we building today?</h1>
             <p className="max-w-xl text-base leading-relaxed text-[var(--f-hero-mut)]">
-              Describe a section in plain words. Ideaforge designs three options in your brand, ready to edit and export.
+              Describe a section in plain words. Imagio designs three options in your brand, ready to edit and export.
             </p>
             <form
               className="max-w-2xl rounded-[18px] bg-white p-4 text-slate-900 shadow-[var(--f-shadow-lg)] sm:p-5"
@@ -347,7 +347,7 @@ export function Home() {
                 )}
               </Card>
               <Card lock>
-                <h2 className="text-[17px] font-bold text-slate-900">Your month in Ideaforge</h2>
+                <h2 className="text-[17px] font-bold text-slate-900">Your month in Imagio</h2>
                 <dl className="mt-3 grid grid-cols-3 gap-3 text-[13px] text-slate-500">
                   {[
                     [designsThisMonth, "designs saved"],

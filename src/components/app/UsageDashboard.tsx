@@ -173,7 +173,7 @@ export function UsageDashboard() {
   return (
     <Shell crumbs={[{ label: "Usage" }]}>
       <div className="space-y-10">
-        <Section title="Your Ideaforge usage this month">
+        <Section title="Your Imagio usage this month">
           <Card className="space-y-3">
             <div className="flex flex-wrap items-baseline gap-x-6 gap-y-1">
               <p className="font-display text-3xl font-semibold tabular-nums text-slate-900">
@@ -411,10 +411,10 @@ function AdminDashboard({ month, onChange }: { month: string; onChange: () => vo
               String(p.calls),
             ];
           })}
-          empty="Nobody has used Ideaforge this month."
+          empty="Nobody has used Imagio this month."
         />
         <AddPerson roles={roles} onAdd={(email, role) => run(() => sg().from("user_roles").upsert({ email, role }))} />
-        <p className="text-xs text-slate-500">People not listed here are Creators. Access to Ideaforge itself is still set by the access list (allowed emails).</p>
+        <p className="text-xs text-slate-500">People not listed here are Creators. Access to Imagio itself is still set by the access list (allowed emails).</p>
       </Section>
 
       <div className="grid gap-10 lg:grid-cols-2">
