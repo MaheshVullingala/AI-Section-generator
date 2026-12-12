@@ -1,3 +1,5 @@
+-- Superseded: a fresh database only needs supabase/migrations/20261212000000_imagio_schema.sql.
+-- Kept for the history of the old shared content-intake project.
 -- Claude usage tracking and monthly allowances for Forma.
 -- Applied to content-intake's Supabase project (section_gen schema) on 2026-11-24.
 -- Everything is additive: it adds tables and functions to section_gen and changes nothing else.

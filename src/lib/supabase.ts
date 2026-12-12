@@ -2,12 +2,12 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-// The anon key works too (older Supabase projects and content-intake use that name).
+// The anon key works too (self-hosted Supabase and older projects use that name).
 const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 
 /**
  * Browser Supabase client, or null when the env vars aren't set (local-only mode).
- * It shares content-intake's Supabase project, so people sign in with the same account.
+ * Points at Imagio's own Supabase (self-hosted on the VM; see deploy/vm/README.md).
  */
 export const supabase: SupabaseClient | null = url && key ? createClient(url, key, { auth: { persistSession: true, autoRefreshToken: true } }) : null;
 

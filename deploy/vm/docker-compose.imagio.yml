@@ -1,0 +1,47 @@
+# Imagio's own Supabase stack, next to content-intake's on the same VM.
+#
+# Use it on top of a fresh copy of Supabase's official docker/docker-compose.yml.
+# It renames every container (imagio-*) so nothing clashes with content-intake's
+# supabase-* containers, and adds the Imagio app. Start only the services Imagio needs:
+#
+#   docker compose -p imagio -f docker-compose.yml -f docker-compose.imagio.yml \
+#     up -d db auth rest storage imgproxy meta studio api-gw app
+#
+# Realtime, edge functions and the pooler are left off: Imagio doesn't use them.
+# Ports: only the API gateway (API_GW_HTTP_PORT in .env, e.g. 8100) and the app
+# (IMAGIO_APP_PORT, default 3100) are published, both on 127.0.0.1 for nginx.
+
+services:
+  db:
+    container_name: imagio-db
+  auth:
+    container_name: imagio-auth
+  rest:
+    container_name: imagio-rest
+  storage:
+    container_name: imagio-storage
+  imgproxy:
+    container_name: imagio-imgproxy
+  meta:
+    container_name: imagio-meta
+  studio:
+    container_name: imagio-studio
+  api-gw:
+    container_name: imagio-api-gw
+  realtime:
+    container_name: realtime-dev.imagio-realtime
+  functions:
+    container_name: imagio-edge-functions
+  supavisor:
+    container_name: imagio-pooler
+
+  app:
+    container_name: imagio-app
+    image: imagio:latest          # built with the Dockerfile in the repo root
+    restart: unless-stopped
+    env_file: ./imagio-app.env    # ANTHROPIC_API_KEY and optional CLAUDE_* overrides
+    ports:
+      - 127.0.0.1:${IMAGIO_APP_PORT:-3100}:3000
+    depends_on:
+      api-gw:
+        condition: service_started

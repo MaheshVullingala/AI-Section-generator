@@ -25,9 +25,9 @@ export const useRole = () => useContext(RoleContext);
 const VIEW_KEY = "forma.viewAsUser";
 
 /**
- * Sign-in gate. Uses the same Supabase accounts as content-intake (email + password,
- * or an emailed sign-in link when password login is turned off there). It never creates
- * accounts: new people are added in content-intake. With no Supabase env, the app runs open.
+ * Sign-in gate for Imagio's own Supabase accounts (email + password, or an emailed sign-in
+ * link when section_gen.app_settings turns password login off). It never creates accounts:
+ * admins invite people (deploy/vm/README.md). With no Supabase env, the app runs open.
  */
 export function AuthGate({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
@@ -118,8 +118,8 @@ function SignIn() {
   const [sent, setSent] = useState(false);
 
   useEffect(() => {
-    // Same switch content-intake uses to turn password login on or off.
-    supabase!.rpc("get_password_login_enabled").then(({ data, error }) => {
+    // Admins turn password login on or off in section_gen.app_settings.
+    sg().rpc("get_password_login_enabled").then(({ data, error }) => {
       if (!error && data === false) {
         setPasswordEnabled(false);
         setMode("link");
@@ -150,7 +150,7 @@ function SignIn() {
 
   return (
     <Centered title="Sign in">
-      <p className="mb-4 text-sm text-slate-600">Use your content-intake account.</p>
+      <p className="mb-4 text-sm text-slate-600">Use your Imagio account.</p>
       <form onSubmit={submit} className="space-y-3">
         <label className="block text-sm">
           <span className="mb-1 block font-medium text-slate-700">Work email</span>

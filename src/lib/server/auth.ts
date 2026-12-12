@@ -10,7 +10,7 @@ export type Member = { db: SupabaseClient; email: string } | null;
  */
 export async function authorize(request: Request, opts: { admin?: boolean } = {}): Promise<{ denied: Response } | { member: Member }> {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  // The anon key works too (older Supabase projects and content-intake use that name).
+  // The anon key works too (self-hosted Supabase and older projects use that name).
   const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
   if (!url || !key) {
     // Local-only mode is for development. A production server without sign-in would

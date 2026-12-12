@@ -1,3 +1,5 @@
+-- Superseded: a fresh database only needs supabase/migrations/20261212000000_imagio_schema.sql.
+-- Kept for the history of the old shared content-intake project.
 -- Forma: review, templates and user roles (Phase 1).
 -- Run once in the Supabase SQL editor of the content-intake project. Safe to run again.
 --
