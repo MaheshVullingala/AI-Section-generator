@@ -56,6 +56,15 @@ new -c "truncate section_gen.budget_settings, section_gen.app_settings, section_
 "$DOCKER" exec -i "$DB" pg_dump "$OLD_DB_URL" --data-only --schema=section_gen --no-owner --no-privileges \
   | new
 
+# Budgets follow two roles, admin and user. If content-intake still has the older
+# creator/designer/developer/reviewer roles, fold them into user (same as roles_admin_user.sql).
+new -c "insert into section_gen.role_allowances (role, monthly_usd, description) values
+          ('user', 10, 'User: fills approved templates with content and uses the code'),
+          ('admin', null, 'Admin: builds sections with AI, approves templates, sets budgets and approves extra usage')
+        on conflict (role) do nothing;
+        update section_gen.user_roles set role = 'user' where role not in ('admin', 'user');
+        delete from section_gen.role_allowances where role not in ('admin', 'user');"
+
 echo "3/3 Copying the password-login switch..."
 pw=$(old -At -c "select coalesce((select password_login_enabled from public.settings where id = 'global'), true)")
 new -c "insert into section_gen.app_settings (id, password_login_enabled) values (true, $pw)
