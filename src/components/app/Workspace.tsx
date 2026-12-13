@@ -14,6 +14,7 @@ import { checkSection } from "@/lib/check";
 import { briefFromEnhanced, type EnhanceResult } from "@/lib/refine/brief";
 import { type EditIntent, type EditMeta, rebasePatch, type SceneDiff, type ScenePatch, type ValidationCheck } from "@/lib/refine/edit";
 import { uid } from "@/lib/tokens";
+import { ERROR_DETAIL, retryPlan } from "@/lib/errors";
 import type { Allowance, BrandPick, ChatImage, ChatMessage, Project, SavedSection, Section, SectionSpec, Variant } from "@/lib/types";
 import { BRAND_ELEMENTS, brandElement } from "@/lib/brand/elements";
 import { brandMotion, motionsFor } from "@/lib/brand/motions";
@@ -112,12 +113,12 @@ async function callChat(payload: { section: Section } & Record<string, unknown>,
     if (!res.ok || data.error) {
       if (res.status === 413) throw new Error("That message is too large to send. Try fewer or smaller images.");
       if (res.status === 504) throw new Error("The server ran out of time on this request. Try again, or ask for a smaller change.");
-      throw new Error(data.error || `Request failed (${res.status}). Check the server logs for details.`);
+      throw new Error(data.error || `Something went wrong. Try again.${ERROR_DETAIL}Request failed (${res.status}). The server logs have more.`);
     }
     return data;
   } catch (e) {
     if (controller.signal.aborted)
-      throw new Error(`No answer after ${Math.round(timeoutMs / 60_000)} minutes, so I stopped waiting. Check the server logs for errors, then try again.`);
+      throw new Error(`No answer after ${Math.round(timeoutMs / 60_000)} minutes, so I stopped waiting. Try again.${ERROR_DETAIL}The request timed out in the browser. The server logs may show why.`);
     throw e;
   } finally {
     clearTimeout(timer);
@@ -132,7 +133,7 @@ async function callEnhance(payload: Record<string, unknown>): Promise<EnhanceSta
   });
   const data = (await res.json().catch(() => ({}))) as { error?: string; allowance?: Allowance } & Omit<EnhanceState, "original">;
   publishAllowance(data.allowance);
-  if (!res.ok || data.error) throw new Error(data.error || `Request failed (${res.status}).`);
+  if (!res.ok || data.error) throw new Error(data.error || `Something went wrong. Try again.${ERROR_DETAIL}Request failed (${res.status}).`);
   return { ...data, original: String(payload.prompt ?? "") };
 }
 
@@ -152,9 +153,11 @@ function msg(role: ChatMessage["role"], text: string, extra: Partial<ChatMessage
   return { id: uid("m"), role, text, createdAt: Date.now(), ...extra };
 }
 
-function ChatBubble({ m, onPickQuestion }: { m: ChatMessage; onPickQuestion?: (q: string) => void }) {
+
+function ChatBubble({ m, onPickQuestion, onRetry }: { m: ChatMessage; onPickQuestion?: (q: string) => void; onRetry?: () => void }) {
   const mine = m.role === "user";
-  const lines = m.text.split("\n");
+  const [main, detail] = m.kind === "error" ? m.text.split(ERROR_DETAIL) : [m.text];
+  const lines = main.split("\n");
   return (
     <div className={cx("flex", mine ? "justify-end" : "justify-start")}>
       <div
@@ -173,6 +176,17 @@ function ChatBubble({ m, onPickQuestion }: { m: ChatMessage; onPickQuestion?: (q
           ) : (
             <p key={i}>{l || " "}</p>
           ),
+        )}
+        {detail && (
+          <details className="text-xs text-red-700/80">
+            <summary className="cursor-pointer select-none">Details</summary>
+            <p className="mt-1 break-words">{detail}</p>
+          </details>
+        )}
+        {onRetry && (
+          <button type="button" onClick={onRetry} className="rounded-full border border-red-200 bg-white px-3 py-1 text-xs font-semibold text-red-800 hover:bg-red-100">
+            Try again
+          </button>
         )}
         {!!m.images?.length && (
           <div className="flex flex-wrap gap-1.5">
@@ -440,7 +454,15 @@ export function Workspace({ sectionId }: { sectionId: string }) {
     setView("options");
   };
 
-  const send = async (opts: { action?: "auto" | "regenerate"; overrideText?: string } = {}) => {
+  const send = async (opts: { action?: "auto" | "regenerate"; overrideText?: string; retry?: boolean } = {}) => {
+    if (opts.retry) {
+      // Try again: drop the error and send the same request again, without retyping anything.
+      const how = retryPlan(section, hasDesign);
+      if (!how || busy || overAllowance) return;
+      const next = { ...section, messages: section.messages.slice(0, -1) };
+      await persist(next);
+      return how === "regenerate" ? request(next, { action: "regenerate", body: "" }) : request(next, { action: "auto", body: how.body });
+    }
     const body = (opts.overrideText ?? text).trim();
     if (busy || overAllowance || (!body && !images.length && !brand.length && opts.action !== "regenerate")) return;
     let next = section;
@@ -457,12 +479,18 @@ export function Workspace({ sectionId }: { sectionId: string }) {
     if (!hasDesign) next = { ...next, spec: { ...next.spec, intensity } };
     if (next !== section) await persist(next);
     setEnhance(null);
-    const baseVersion = next.versions.length;
-    const baseScene = workingScene.current;
     setText("");
     setImages([]);
     setBrand([]);
     setPickerOpen(false);
+    return request(next, { action: opts.action === "regenerate" ? "regenerate" : "auto", body });
+  };
+
+  /** Sends one chat request for a section whose messages already hold the person's message. */
+  const request = async (next: Section, opts: { action: "auto" | "regenerate"; body: string }) => {
+    const body = opts.body;
+    const baseVersion = next.versions.length;
+    const baseScene = workingScene.current;
     const refining = hasDesign && view === "editor" && opts.action !== "regenerate";
     setBusy(refining ? "refining" : opts.action === "regenerate" ? "designing" : "thinking");
     const stage = refining ? "refining" : opts.action === "regenerate" ? "designing" : "thinking";
@@ -698,8 +726,13 @@ export function Workspace({ sectionId }: { sectionId: string }) {
                 </div>
               </div>
             )}
-            {section.messages.map((m) => (
-              <ChatBubble key={m.id} m={m} onPickQuestion={(q) => setText(q)} />
+            {section.messages.map((m, i) => (
+              <ChatBubble
+                key={m.id}
+                m={m}
+                onPickQuestion={(q) => setText(q)}
+                onRetry={i === section.messages.length - 1 && !busy && retryPlan(section, hasDesign) ? () => send({ retry: true }) : undefined}
+              />
             ))}
             {busy && (
               <div className="flex items-center gap-2 text-sm text-slate-500">

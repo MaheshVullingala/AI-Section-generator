@@ -1,4 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
+import { ERROR_DETAIL } from "./errors";
 import type { Scene } from "./scene/types";
 import { applyNodePatches } from "./scene/ops";
 import { normalizeScene, parseSceneJson } from "./scene/validate";
@@ -223,19 +224,42 @@ export function parseRefineResponse(text: string, current: Scene): { rationale: 
   return { rationale, scene: merged, patched: true };
 }
 
+/** A friendly message people can act on, with the technical reason kept after ERROR_DETAIL. */
+function friendly(message: string, detail?: string): string {
+  return detail ? message + ERROR_DETAIL + detail : message;
+}
+
+const SETUP = "Imagio's AI service isn't set up on the server right now. Ask the person who runs Imagio to check the server settings.";
+
 export function errorMessage(err: unknown): { message: string; status: number } {
   if (err instanceof ClaudeRefusal) return { message: err.message, status: 422 };
   if (err instanceof Anthropic.AuthenticationError)
-    return { message: "The Anthropic API key is missing or invalid. Set ANTHROPIC_API_KEY on the server.", status: 500 };
-  if (err instanceof Anthropic.RateLimitError) return { message: "Rate limited by the Anthropic API. Try again in a minute.", status: 429 };
+    return { message: friendly(SETUP, "The Anthropic API key is missing or invalid. Set ANTHROPIC_API_KEY on the server."), status: 500 };
+  if (err instanceof Anthropic.RateLimitError)
+    return { message: friendly("Imagio is busy right now. Wait a minute, then try again.", "Rate limited by the Anthropic API."), status: 429 };
   if (err instanceof Anthropic.APIConnectionTimeoutError)
-    return { message: "Imagio didn't respond in time. Check this computer can reach api.anthropic.com (VPN or proxy), then try again.", status: 504 };
+    return {
+      message: friendly("Imagio didn't answer in time. Try again.", "No reply from api.anthropic.com. If this keeps happening, check the server can reach it (VPN or proxy)."),
+      status: 504,
+    };
   if (err instanceof Anthropic.APIConnectionError)
-    return { message: "Couldn't reach the Anthropic API. Check your internet connection, VPN or proxy, then try again.", status: 502 };
-  if (err instanceof Anthropic.APIError) return { message: `Anthropic API error (${err.status}): ${err.message}`, status: 502 };
+    return {
+      message: friendly("Imagio couldn't reach its AI service. Check your internet connection or VPN, then try again.", "Couldn't connect to api.anthropic.com."),
+      status: 502,
+    };
+  if (err instanceof Anthropic.APIError) {
+    const busy = err.status === 529 || err.status === 503;
+    return {
+      message: friendly(
+        busy ? "Imagio's AI service is busy right now. Wait a minute, then try again." : "Something went wrong on Imagio's side. Try again in a moment.",
+        `Anthropic API error (${err.status}): ${err.message}`,
+      ),
+      status: 502,
+    };
+  }
   if (err instanceof Error && /authentication method/i.test(err.message))
-    return { message: "No Anthropic API key found. Add ANTHROPIC_API_KEY to .env.local (or your Vercel project settings) and restart.", status: 500 };
+    return { message: friendly(SETUP, "No Anthropic API key found. Add ANTHROPIC_API_KEY to .env.local (or the hosting settings) and restart."), status: 500 };
   if (err instanceof SyntaxError) return { message: "Imagio returned a design that couldn't be read. Please try again.", status: 502 };
   if (err instanceof Error) return { message: err.message, status: 500 };
-  return { message: "Unknown error", status: 500 };
+  return { message: "Something went wrong. Try again.", status: 500 };
 }

@@ -98,6 +98,7 @@ export function Preview({
   compact,
   editor,
   toolbarExtra,
+  toolbarEnd,
   onScriptError,
 }: {
   code: SectionCode;
@@ -108,6 +109,8 @@ export function Preview({
   /** When set, clicking in the preview selects elements instead of interacting with them. */
   editor?: EditorBinding;
   toolbarExtra?: ReactNode;
+  /** Shown at the right end of the toolbar (e.g. Export). */
+  toolbarEnd?: ReactNode;
   /** Called when the section's own script throws in the preview. */
   onScriptError?: (message: string) => void;
 }) {
@@ -170,6 +173,7 @@ export function Preview({
             <span className="w-16 tabular-nums">{width}px</span>
           </label>
         )}
+        {toolbarEnd && <div className={cx("flex items-center", mode !== "single" && "ml-auto")}>{toolbarEnd}</div>}
       </div>
       <div ref={wrapRef} className="w-full overflow-x-auto rounded-2xl p-3">
         {mode === "single" ? (
