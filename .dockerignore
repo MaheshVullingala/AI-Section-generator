@@ -4,3 +4,10 @@ node_modules
 .env*
 !.env.example
 *.log
+# Developer-only files, kept out of the VM image
+**/*.md
+.github
+.cl*
+vercel.json
+**/*.test.ts
+**/*.test.tsx
