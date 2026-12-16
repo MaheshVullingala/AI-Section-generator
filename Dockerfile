@@ -5,7 +5,7 @@
 #   docker build -t imagio \
 #     --build-arg NEXT_PUBLIC_SUPABASE_URL=https://imagio-api.example.com \
 #     --build-arg NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=<ANON_KEY from the Imagio Supabase .env> .
-# Server-only secrets (ANTHROPIC_API_KEY, CLAUDE_* overrides) go in at run time with --env-file.
+# Server-only secrets (the AI API key, model overrides) go in at run time with --env-file.
 
 FROM node:22-alpine AS deps
 WORKDIR /app

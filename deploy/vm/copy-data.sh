@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Copies Imagio's data from the old shared content-intake Supabase project into
-# Imagio's own database on the VM. Run it once, after the schema migration, from the
+# Copies Imagio's data from its Supabase cloud project ("imagio") into Imagio's own
+# database on the VM. Run it once, after the schema migration, from the
 # folder that holds the Imagio Supabase stack.
 #
 #   OLD_DB_URL='postgresql://postgres.<ref>:<password>@<pooler-host>:5432/postgres' \
 #     bash copy-data.sh
 #
-# OLD_DB_URL: the content-intake project's "Session pooler" connection string
+# OLD_DB_URL: the cloud project's "Session pooler" connection string
 # (Supabase dashboard > Connect). Wrap it in single quotes.
 #
 # What it copies:
@@ -17,7 +17,7 @@
 # It does not touch the old database: it only reads from it.
 set -euo pipefail
 
-: "${OLD_DB_URL:?Set OLD_DB_URL to the content-intake Session pooler connection string}"
+: "${OLD_DB_URL:?Set OLD_DB_URL to the cloud Session pooler connection string}"
 DOCKER="${DOCKER:-docker}"            # use DOCKER=podman on a Podman host
 DB="${IMAGIO_DB_CONTAINER:-imagio-db}"
 
@@ -50,13 +50,12 @@ old -c "\\copy (select provider_id, user_id, identity_data, provider, created_at
   | new -c "\\copy auth.identities (provider_id, user_id, identity_data, provider, created_at, updated_at) from stdin with csv"
 
 echo "2/2 Copying Imagio's tables..."
-# The migration seeds default roles and budget settings; replace them with the real ones.
-new -c "truncate section_gen.budget_settings, section_gen.role_allowances cascade"
+# The migration seeds default roles, budget and app settings; replace them with the real ones.
+new -c "truncate section_gen.budget_settings, section_gen.role_allowances, section_gen.app_settings cascade"
 "$DOCKER" exec -i "$DB" pg_dump "$OLD_DB_URL" --data-only --schema=section_gen --no-owner --no-privileges \
   | new
 
-# Budgets follow two roles, admin and user. If content-intake still has the older
-# creator/designer/developer/reviewer roles, fold them into user (same as roles_admin_user.sql).
+# Budgets follow two roles, admin and user. Fold any older role names into user.
 new -c "insert into section_gen.role_allowances (role, monthly_usd, description) values
           ('user', 10, 'User: fills approved templates with content and uses the code'),
           ('admin', null, 'Admin: builds sections with AI, approves templates, sets budgets and approves extra usage')

@@ -1,5 +1,8 @@
 # Run Imagio on the RHEL 9 VM, with its own database
 
+Settings, database, sign-in, AI calls, storage, commands and ports on one page:
+[`docs/SETUP.md`](../../docs/SETUP.md). What the app does and its schema: [`docs/README.md`](../../docs/README.md).
+
 Imagio gets its own slim Supabase stack (database, sign-in, data API, image storage and
 Studio) next to content-intake's, plus the Imagio app, all as containers. Nothing is shared
 with content-intake: separate containers, database, accounts and ports.
@@ -25,20 +28,41 @@ the copy script with `DOCKER=podman`.
 
 - About 2 GB of free RAM and 5 GB of disk.
 - Docker with the compose plugin (or Podman 4+ with podman-compose 1.6+), git, openssl.
+- On your Windows PC: git, to pack the app bundle (see step 1).
 - Two host names that point at the VM, for example `imagio.example.com` (the app) and
   `imagio-api.example.com` (its Supabase API), with TLS certificates.
-- The VM can reach `api.anthropic.com` over HTTPS (the app calls Claude), and, for the
-  one-time data copy, the content-intake Supabase cloud project.
+- The VM can reach `api.anthropic.com` over HTTPS (Imagio's AI service), and, for the
+  one-time data copy, Imagio's Supabase cloud project.
 - No mail server: Imagio sends no email. People request access in the app, an admin approves
   them on the Admin page and passes on a one-time 6-digit setup code by hand.
 
-## 1. Get the Supabase files
+## 1. Get the files
+
+The VM never gets the git repository. It gets a bundle that holds only what it needs to
+build and run Imagio: no git history and no developer files (coding-assistant notes, CI,
+Vercel settings, tests, editor settings, old SQL scripts, the developer README, this
+packing script). `make-vm-bundle.ps1` builds it.
+
+On your Windows PC, in PowerShell, from the folder where you saved `make-vm-bundle.ps1`
+(it's in `deploy/vm/` of the repo):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\make-vm-bundle.ps1
+scp .\imagio-vm.tar.gz you@your-vm:/tmp/
+```
+
+The script makes a fresh copy of `main` from GitHub in a temp folder (git may ask you to sign
+in), packs `imagio-vm.tar.gz` and deletes the temp folder. Add `-Branch <name>` to pack
+another branch.
+
+Then on the VM:
 
 ```bash
 sudo mkdir -p /opt/imagio && sudo chown "$USER" /opt/imagio
+tar -xzf /tmp/imagio-vm.tar.gz -C /opt/imagio      # creates /opt/imagio/app
 git clone --depth 1 https://github.com/supabase/supabase /tmp/supabase-src
 cp -r /tmp/supabase-src/docker /opt/imagio/supabase
-git clone https://github.com/MaheshVullingala/AI-Section-generator /opt/imagio/app
+rm -rf /tmp/supabase-src
 cp /opt/imagio/app/deploy/vm/docker-compose.imagio.yml /opt/imagio/supabase/
 cp /opt/imagio/app/deploy/vm/imagio-app.env.example /opt/imagio/supabase/imagio-app.env
 cd /opt/imagio/supabase
@@ -77,7 +101,7 @@ DASHBOARD_USERNAME=imagio-admin
 DASHBOARD_PASSWORD=<a long password>   # Studio login at https://imagio-api.example.com
 ```
 
-Put the Claude key and the service role key in `/opt/imagio/supabase/imagio-app.env`. The
+Put the AI service's API key and the service role key in `/opt/imagio/supabase/imagio-app.env`. The
 app's server uses the service role key only for admin actions (creating accounts and setup
 codes); it never reaches the browser.
 
@@ -105,19 +129,20 @@ docker exec -i imagio-db psql -U postgres -v ON_ERROR_STOP=1 \
 docker restart imagio-rest           # so the API sees the new schema
 ```
 
-## 5. Copy the data from content-intake (one time)
+## 5. Copy the data from the cloud project (one time)
 
-In the Supabase dashboard of content-intake, open **Connect** and copy the **Session pooler**
-connection string, with the database password filled in. Then:
+Imagio's data lives in the Supabase cloud project **imagio** today. In its dashboard, open
+**Connect** and copy the **Session pooler** connection string, with the database password
+filled in (Project Settings > Database can reset it if you don't have it). Then:
 
 ```bash
 cd /opt/imagio/supabase
-OLD_DB_URL='postgresql://postgres.izhfetvnortpjimfwnad:<password>@<pooler-host>:5432/postgres' \
+OLD_DB_URL='postgresql://postgres.pgofjpabbdcmopyaidnq:<password>@<pooler-host>:5432/postgres' \
   bash /opt/imagio/app/deploy/vm/copy-data.sh
 ```
 
-It only reads from content-intake. It copies the Imagio members' accounts (same passwords)
-and every Imagio table, then prints row counts. It refuses to run
+It only reads from the cloud project. It copies the Imagio members' accounts (same
+passwords), every Imagio table and the Admin settings, then prints row counts. It refuses to run
 twice into a database that already has data.
 
 ## 6. Build and start the app
@@ -156,8 +181,11 @@ sudo nginx -t && sudo systemctl reload nginx
   "I have a setup code" and set a password. Admin > Members can also add someone directly,
   change roles, issue a new code (forgotten password) or remove access.
 - **Settings**: Admin > Settings sets which email domains may request access and how long codes last.
-- **Update the app**: `cd /opt/imagio/app && git pull`, rebuild the image (step 6), then
+- **Update the app**: on your PC, run `make-vm-bundle.ps1` again and `scp` the new
+  `imagio-vm.tar.gz` to `/tmp/` on the VM. On the VM, replace the app folder and rebuild:
+  `rm -rf /opt/imagio/app`, `tar -xzf /tmp/imagio-vm.tar.gz -C /opt/imagio`, step 6 again, then
   `docker compose -p imagio -f docker-compose.yml -f docker-compose.imagio.yml up -d app`.
+  If an update adds a new file under `supabase/migrations/`, run it like step 4 first.
 - **Backup** (daily cron is a good idea):
   `docker exec imagio-db pg_dump -U postgres -Fc postgres > /opt/imagio/backups/imagio-$(date +%F).dump`
 - **Restart everything after a reboot**: the containers restart on their own (`restart: unless-stopped`).
@@ -165,5 +193,7 @@ sudo nginx -t && sudo systemctl reload nginx
 
 ## After the move
 
-Once you're happy, the old `section_gen` schema in content-intake's cloud project can be
-removed. That's a separate, deliberate step; ask before doing it.
+Run the app on the VM for a while next to the cloud copy. Data written in the cloud app after
+step 5 isn't copied, so tell the team to switch to the VM address once it's checked. When
+you're happy, the cloud project **imagio** (and the old `section_gen` schema in
+content-intake's cloud project) can be paused or removed. That's a separate, deliberate step.
