@@ -39,7 +39,7 @@ services:
     container_name: imagio-app
     image: imagio:latest          # built with the Dockerfile in the repo root
     restart: unless-stopped
-    env_file: ./imagio-app.env    # ANTHROPIC_API_KEY and optional CLAUDE_* overrides
+    env_file: ./imagio-app.env    # AI API key, service role key, optional model overrides
     ports:
       - 127.0.0.1:${IMAGIO_APP_PORT:-3100}:3000
     depends_on:
