@@ -76,12 +76,16 @@ Never commit `.env.local` or `imagio-app.env`; both are ignored by git and Docke
 
 ## 3. DB setup
 
-All tables, functions, access rules and the storage bucket are created by one file:
-`supabase/migrations/20261212000000_imagio_schema.sql`. Table-by-table details are in
-[README.md](README.md#database).
+All tables, functions, access rules and the storage bucket are created by the files in
+`supabase/migrations/`, run in name order:
+1. `20261212000000_imagio_schema.sql`: the base schema.
+2. `20261216000000_team_roles_workspaces.sql`: Web Designer / Web Developer roles, the Can approve
+   switch, team workspaces and sharing.
 
-**Cloud project imagio (local PC):** already done. Nothing to run. Only check, in the Supabase
-dashboard:
+Table-by-table details are in [README.md](README.md#database).
+
+**Cloud project imagio (local PC):** file 1 is already applied. Run file 2 once: Supabase dashboard >
+SQL Editor > paste the file's contents > Run. Then check, in the Supabase dashboard:
 - Project Settings > Data API > **Exposed schemas** includes `section_gen`.
   (Without it, sign-in works but the app says "No access yet".)
 
@@ -89,8 +93,9 @@ dashboard:
 1. In `/opt/imagio/supabase/.env` set `PGRST_DB_SCHEMAS=public,storage,graphql_public,section_gen`.
 2. Start the stack (step 7), then create the tables:
    ```bash
-   docker exec -i imagio-db psql -U postgres -v ON_ERROR_STOP=1 \
-     < /opt/imagio/app/supabase/migrations/20261212000000_imagio_schema.sql
+   for f in /opt/imagio/app/supabase/migrations/*.sql; do
+     docker exec -i imagio-db psql -U postgres -v ON_ERROR_STOP=1 < "$f"
+   done
    docker restart imagio-rest
    ```
 3. Copy the existing data from the cloud project, once: see [section 9](#9-move-the-existing-data-to-the-vm).
@@ -112,7 +117,23 @@ How sign-in works: email + password accounts. No email is ever sent.
 
 Who gets in:
 - **Member**: email matches a row in `section_gen.allowed_emails`.
-- **Admin**: a member with `role = 'admin'` in `section_gen.user_roles`. Everyone else is a **user**.
+- Roles, in `section_gen.user_roles.role` (set on **Admin > Members**):
+
+  | Role | Can do | Monthly AI budget |
+  |---|---|---|
+  | `admin` | Everything, including the Admin page, budgets and members | No limit |
+  | `designer` (Web Designer) | Projects, AI design, Image studio, PDF to HTML, Brand library, Review. No Admin page | $10 |
+  | `developer` (Web Developer) | Same as Web Designer | $10 |
+  | `user` | Approved templates only: fill them in and copy the code | $10 |
+
+  Anyone without a row is a `user`.
+- **Can approve** (`user_roles.can_approve`): lets a Web Designer or Web Developer approve designs
+  as templates, from any workspace. Admins can always approve.
+- **Workspaces** (**Admin > Workspaces**): groups such as Web Design and Web Dev. Every project
+  belongs to one workspace, and all its members can open and edit it. A project with no workspace
+  is the creator's **Personal** project. Projects can also be shared with one person as viewer
+  or editor (**Share** on the project page). Users' filled templates stay private until they
+  share them the same way.
 
 Supabase Auth settings:
 
@@ -293,7 +314,8 @@ is empty today (checked 2026-12-16), so there is nothing to move.
 the tables, then run step 4 again:
 ```bash
 docker exec -i imagio-db psql -U postgres -c "drop schema section_gen cascade; delete from auth.identities; delete from auth.users;"
-docker exec -i imagio-db psql -U postgres -v ON_ERROR_STOP=1 \
-  < /opt/imagio/app/supabase/migrations/20261212000000_imagio_schema.sql
+for f in /opt/imagio/app/supabase/migrations/*.sql; do
+  docker exec -i imagio-db psql -U postgres -v ON_ERROR_STOP=1 < "$f"
+done
 ```
 Only do this on the new VM database, never on the cloud project.

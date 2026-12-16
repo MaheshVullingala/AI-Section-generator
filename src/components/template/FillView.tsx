@@ -7,6 +7,8 @@ import { carryOver } from "@/lib/template/apply";
 import type { Fill, FillContent, Template } from "@/lib/template/types";
 import { latestVersion, templateVersion } from "@/lib/template/workflow";
 import { Shell } from "../app/Shell";
+import { useRole } from "../app/AuthGate";
+import { ShareDialog } from "../app/ShareDialog";
 import { ExportPanel } from "../ExportPanel";
 import { Button, Input } from "../ui";
 import { TemplateFiller } from "./TemplateFiller";
@@ -20,6 +22,8 @@ export function FillView({ fillId }: { fillId: string }) {
   const [preview, setPreview] = useState<{ content: FillContent; dropped: number } | null>(null);
   const pending = useRef<Fill | null>(null);
   const fillRef = useRef<Fill | null>(null);
+  const [sharing, setSharing] = useState(false);
+  const role = useRole();
 
   useEffect(() => {
     let live = true;
@@ -39,6 +43,8 @@ export function FillView({ fillId }: { fillId: string }) {
     const f = pending.current;
     if (!f) return;
     pending.current = null;
+    // Shared with you as a viewer: edits stay on screen only.
+    if (f.access === "view") return setSaved("saved");
     try {
       await store.saveFill(f);
       setSaved(pending.current ? "saving" : "saved");
@@ -91,6 +97,8 @@ export function FillView({ fillId }: { fillId: string }) {
   const tv = preview ? latest : templateVersion(template, fill.templateVersion);
   const content = preview ? preview.content : fill.content;
   const hasUpdate = latest.version > fill.templateVersion;
+  const viewOnly = fill.access === "view";
+  const own = fill.ownerId && role.userId ? fill.ownerId === role.userId || role.isAdmin : true;
 
   const top = (
     <div className="space-y-3">
@@ -135,8 +143,10 @@ export function FillView({ fillId }: { fillId: string }) {
           </div>
         </div>
       )}
+      {viewOnly && <p className="rounded bg-amber-50 p-3 text-sm text-amber-900">Shared with you as a viewer. You can try changes and copy the code, but they aren&apos;t saved.</p>}
+      {!own && !viewOnly && fill.createdBy && <p className="text-xs text-slate-500">Shared with you by {fill.createdBy}. Your changes are saved to their section.</p>}
       <p className="text-xs text-slate-500" aria-live="polite">
-        {saved === "saving" ? "Saving…" : saved === "error" ? "Couldn't save. Check your connection; your edits are still here." : "All changes saved."}
+        {viewOnly ? "View only." : saved === "saving" ? "Saving…" : saved === "error" ? "Couldn't save. Check your connection; your edits are still here." : "All changes saved."}
       </p>
     </div>
   );
@@ -144,21 +154,31 @@ export function FillView({ fillId }: { fillId: string }) {
   return (
     <Shell
       wide
-      crumbs={[{ label: "My sections", href: "/templates?tab=mine" }, { label: fill.title || "Untitled" }]}
+      crumbs={[own ? { label: "My sections", href: "/templates?tab=mine" } : { label: "Shared with me", href: "/templates?tab=shared" }, { label: fill.title || "Untitled" }]}
       actions={
-        <Button
-          variant="danger"
-          onClick={async () => {
-            if (!window.confirm(`Delete "${fill.title}"? This can't be undone.`)) return;
-            pending.current = null;
-            await store.deleteFill(fill.id);
-            router.push("/templates?tab=mine");
-          }}
-        >
-          Delete
-        </Button>
+        own ? (
+          <>
+            {role.userId && (
+              <Button variant="ghost" onClick={() => setSharing(true)}>
+                Share
+              </Button>
+            )}
+            <Button
+              variant="danger"
+              onClick={async () => {
+                if (!window.confirm(`Delete "${fill.title}"? This can't be undone.`)) return;
+                pending.current = null;
+                await store.deleteFill(fill.id);
+                router.push("/templates?tab=mine");
+              }}
+            >
+              Delete
+            </Button>
+          </>
+        ) : null
       }
     >
+      {sharing && <ShareDialog kind="fill" id={fill.id} title={fill.title || template.title} ownerEmail={fill.createdBy} onClose={() => setSharing(false)} />}
       <TemplateFiller
         key={`${tv.version}-${preview ? "p" : "c"}`}
         tv={tv}

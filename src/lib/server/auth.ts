@@ -5,10 +5,11 @@ export type Member = { db: SupabaseClient; email: string } | null;
 
 /**
  * When Supabase is configured, API routes only serve signed-in members (people whose
- * email matches section_gen.allowed_emails). Claude routes also pass { admin: true }, since only
- * admins (section_gen.user_roles) design with Claude. Returns an error Response, or the member.
+ * email matches section_gen.allowed_emails). Claude routes pass { maker: true }, since only admins,
+ * web designers and web developers design with Claude; admin-only routes pass { admin: true }.
+ * Returns an error Response, or the member.
  */
-export async function authorize(request: Request, opts: { admin?: boolean } = {}): Promise<{ denied: Response } | { member: Member }> {
+export async function authorize(request: Request, opts: { admin?: boolean; maker?: boolean } = {}): Promise<{ denied: Response } | { member: Member }> {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   // The anon key works too (self-hosted Supabase and older projects use that name).
   const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
@@ -37,13 +38,18 @@ export async function authorize(request: Request, opts: { admin?: boolean } = {}
   if (member !== true) return { denied: Response.json({ error: "Your account doesn't have access to Imagio." }, { status: 403 }) };
   if (opts.admin) {
     const { data: admin } = await client.schema("section_gen").rpc("is_admin");
-    if (admin !== true) return { denied: Response.json({ error: "Only admins can design with Imagio. Pick an approved template instead." }, { status: 403 }) };
+    if (admin !== true) return { denied: Response.json({ error: "Only admins can do this." }, { status: 403 }) };
+  } else if (opts.maker) {
+    const { data: maker, error: makerError } = await client.schema("section_gen").rpc("is_maker");
+    // Before the roles migration runs, is_maker doesn't exist yet: fall back to admins only.
+    const ok = makerError ? (await client.schema("section_gen").rpc("is_admin")).data === true : maker === true;
+    if (!ok) return { denied: Response.json({ error: "Only admins, web designers and web developers can design with Imagio. Pick an approved template instead." }, { status: 403 }) };
   }
   return { member: { db: client, email: user.user.email ?? "" } };
 }
 
 /** Like authorize(), for routes that only need the yes/no. Returns an error Response, or null if allowed. */
-export async function requireMember(request: Request, opts: { admin?: boolean } = {}): Promise<Response | null> {
+export async function requireMember(request: Request, opts: { admin?: boolean; maker?: boolean } = {}): Promise<Response | null> {
   const result = await authorize(request, opts);
   return "denied" in result ? result.denied : null;
 }

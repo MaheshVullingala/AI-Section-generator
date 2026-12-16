@@ -373,9 +373,15 @@ export function Workspace({ sectionId }: { sectionId: string }) {
     listRef.current?.scrollTo({ top: listRef.current.scrollHeight, behavior: "smooth" });
   }, [section?.messages.length, busy]);
 
+  /** Projects shared with you as a viewer: changes show on screen but aren't saved. */
+  const viewOnly = useRef(false);
+  useEffect(() => {
+    viewOnly.current = project?.access === "view";
+  }, [project]);
   const persist = useCallback(async (s: Section) => {
     sectionRef.current = s;
     setSection(s);
+    if (viewOnly.current) return;
     try {
       await store.saveSection(s);
     } catch (e) {
@@ -694,6 +700,9 @@ export function Workspace({ sectionId }: { sectionId: string }) {
         </>
       }
     >
+      {project.access === "view" && (
+        <p className="mb-3 rounded-md bg-amber-50 px-4 py-2 text-sm text-amber-900">View only: this project was shared with you as a viewer, so changes here aren&apos;t saved. Ask its owner for edit access.</p>
+      )}
       {autoBrief && !busy && (
         <RunOnce
           run={() => {

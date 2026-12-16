@@ -78,7 +78,7 @@ function outlineOf(doc: PdfDoc): string {
  * in the project, and can be edited, re-templated and exported here without calling Claude again.
  */
 export function PdfStudio() {
-  const { isAdmin, email } = useRole();
+  const { isMaker, email } = useRole();
   const router = useRouter();
   const sectionParam = useSearchParams().get("section");
   const [projects, setProjects] = useState<Project[]>([]);
@@ -383,10 +383,10 @@ export function PdfStudio() {
     }
   }
 
-  if (!isAdmin) {
+  if (!isMaker) {
     return (
       <Card className="grid min-h-60 place-items-center text-center">
-        <p className="max-w-md text-sm text-slate-600">PDFs are converted by admins, since conversion uses AI credits. Ask an admin to convert a PDF for you.</p>
+        <p className="max-w-md text-sm text-slate-600">PDFs are converted by the design team, since conversion uses AI credits. Ask a designer, developer or admin to convert a PDF for you.</p>
       </Card>
     );
   }

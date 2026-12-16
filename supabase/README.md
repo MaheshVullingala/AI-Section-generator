@@ -5,7 +5,11 @@ self-hosted stack on the VM (see `deploy/vm/README.md`). Both use the same files
 
 1. `migrations/20261212000000_imagio_schema.sql`: the whole schema. Already applied to the
    cloud `imagio` project on 2026-12-12.
-2. `copy-from-content-intake.sql`: one-time data copy from the old shared content-intake
+2. `migrations/20261216000000_team_roles_workspaces.sql`: Web Designer and Web Developer roles,
+   the Can approve switch, team workspaces (Web Design, Web Dev) and sharing of projects and
+   filled templates. Existing projects move into Web Design. Run it once in the SQL editor
+   (safe to run before the matching app version is deployed).
+3. `copy-from-content-intake.sql`: one-time data copy from the old shared content-intake
    project. Run it in the new project's SQL editor (it pulls the data over with dblink;
    fill in content-intake's Session pooler host, user and password first). On the VM use
    `deploy/vm/copy-data.sh` instead.

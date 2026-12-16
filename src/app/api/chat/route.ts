@@ -61,7 +61,7 @@ function transcript(messages: ChatMessage[]): string {
  * is applied as a refinement to the current design.
  */
 export async function POST(request: Request) {
-  const auth = await authorize(request, { admin: true });
+  const auth = await authorize(request, { maker: true });
   if ("denied" in auth) return auth.denied;
   const { member } = auth;
   const parsed = await readJson(request, chatRequest);

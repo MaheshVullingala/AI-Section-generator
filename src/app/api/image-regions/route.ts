@@ -30,7 +30,7 @@ const AMBIENT = ["tilt", "sweep", "scan", "zoom", "pulse"];
 
 /** Claude looks at an uploaded image once and returns the parts worth making interactive. Admins only, like every Claude call. */
 export async function POST(request: Request) {
-  const auth = await authorize(request, { admin: true });
+  const auth = await authorize(request, { maker: true });
   if ("denied" in auth) return auth.denied;
   const parsed = await readJson(request, imageRegionsRequest);
   if ("denied" in parsed) return parsed.denied;

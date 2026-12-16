@@ -24,7 +24,7 @@ interface EnhanceRequest {
  * so this stays a small, cheap call.
  */
 export async function POST(request: Request) {
-  const auth = await authorize(request, { admin: true });
+  const auth = await authorize(request, { maker: true });
   if ("denied" in auth) return auth.denied;
   const parsed = await readJson(request, enhanceRequest);
   if ("denied" in parsed) return parsed.denied;

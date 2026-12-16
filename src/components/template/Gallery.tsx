@@ -9,6 +9,7 @@ import type { Fill, Template } from "@/lib/template/types";
 import { createFill, latestVersion, templateVersion } from "@/lib/template/workflow";
 import { uid } from "@/lib/tokens";
 import { useRole } from "../app/AuthGate";
+import { ShareDialog } from "../app/ShareDialog";
 import { Shell, timeAgo } from "../app/Shell";
 import { Preview } from "../Preview";
 import { Button, Card, Input, Waveform, cx } from "../ui";
@@ -17,7 +18,8 @@ import { Button, Card, Input, Waveform, cx } from "../ui";
 export function Gallery() {
   const router = useRouter();
   const params = useSearchParams();
-  const tab = params.get("tab") === "mine" ? "mine" : "templates";
+  const tabParam = params.get("tab");
+  const tab = tabParam === "mine" || tabParam === "shared" ? tabParam : "templates";
   const only = params.get("t");
   const role = useRole();
   const [templates, setTemplates] = useState<Template[] | null>(null);
@@ -29,6 +31,7 @@ export function Gallery() {
   const [showRetired, setShowRetired] = useState(false);
   const [everyone, setEveryone] = useState(false);
   const [busy, setBusy] = useState("");
+  const [sharing, setSharing] = useState<Fill | null>(null);
 
   useEffect(() => {
     let live = true;
@@ -45,7 +48,7 @@ export function Gallery() {
   }, []);
 
   const byId = useMemo(() => new Map((templates ?? []).map((t) => [t.id, t])), [templates]);
-  const visible = (templates ?? []).filter((t) => (role.isAdmin && showRetired) || t.status === "approved");
+  const visible = (templates ?? []).filter((t) => (role.isMaker && showRetired) || t.status === "approved");
   const tags = [...new Set(visible.flatMap((t) => t.tags))].sort();
   const projects = [...new Set(visible.map((t) => t.projectName))].sort();
   const q = query.trim().toLowerCase();
@@ -56,7 +59,11 @@ export function Gallery() {
       (!project || t.projectName === project) &&
       (!q || `${t.title} ${t.description} ${t.tags.join(" ")} ${t.projectName}`.toLowerCase().includes(q)),
   );
-  const myFills = fills.filter((f) => everyone || !role.email || f.createdBy === role.email);
+  /** Your own fills. ownerId comes from the database; older rows and local mode go by email. */
+  const isMine = (f: Fill) => (f.ownerId && role.userId ? f.ownerId === role.userId : !role.email || f.createdBy === role.email);
+  const sharedFills = fills.filter((f) => !isMine(f) && f.access && !role.isAdmin);
+  const myFills = fills.filter((f) => (role.isAdmin && everyone) || isMine(f));
+  const listed = tab === "shared" ? sharedFills : myFills;
 
   const use = async (t: Template) => {
     setBusy(t.id);
@@ -79,14 +86,15 @@ export function Gallery() {
     <Shell>
       {error && <p className="mb-4 rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
       <div className="mb-6 flex flex-wrap items-baseline gap-x-4 gap-y-1">
-        <h1 className="text-3xl font-bold text-slate-900">{tab === "mine" ? "My sections" : "Templates"}</h1>
-        <span className="sg-label">{tab === "mine" ? "Your content in approved designs" : "Approved designs, ready for your content"}</span>
+        <h1 className="text-3xl font-bold text-slate-900">{tab === "mine" ? "My sections" : tab === "shared" ? "Shared with me" : "Templates"}</h1>
+        <span className="sg-label">{tab === "mine" ? "Your content in approved designs" : tab === "shared" ? "Sections other people shared with you" : "Approved designs, ready for your content"}</span>
       </div>
       <nav className="mb-5 flex gap-1 border-b border-slate-200" aria-label="Views">
         {(
           [
             ["templates", "Templates", "/templates", visible.length],
             ["mine", "My sections", "/templates?tab=mine", myFills.length],
+            ...(sharedFills.length || tab === "shared" ? ([["shared", "Shared with me", "/templates?tab=shared", sharedFills.length]] as const) : []),
           ] as const
         ).map(([id, label, href, n]) => (
           <Link key={id} href={href} aria-current={tab === id ? "page" : undefined} className={cx("-mb-px flex items-center gap-2 border-b-2 px-4 py-2.5 text-sm font-medium", tab === id ? "border-indigo-600 text-slate-900" : "border-transparent text-slate-600 hover:text-slate-900")}>
@@ -116,7 +124,7 @@ export function Gallery() {
                 {t}
               </button>
             ))}
-            {role.isAdmin && (
+            {role.isMaker && (
               <label className="ml-auto flex items-center gap-2 text-xs text-slate-600">
                 <input type="checkbox" checked={showRetired} onChange={(e) => setShowRetired(e.target.checked)} /> Show retired
               </label>
@@ -134,43 +142,48 @@ export function Gallery() {
               <p className="text-slate-700">
                 {visible.length
                   ? "No templates match."
-                  : role.isAdmin
+                  : role.isMaker
                     ? "No approved templates yet. Open a section, then use Send for review to turn it into a template."
-                    : "No templates yet. Admins are still preparing them."}
+                    : "No templates yet. The design team is still preparing them."}
               </p>
             </Card>
           ) : (
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
               {shown.map((t) => (
-                <TemplateCard key={t.id} t={t} busy={busy === t.id} onUse={() => use(t)} admin={role.isAdmin} onStatus={(s) => setStatus(t, s)} used={fills.filter((f) => f.templateId === t.id).length} />
+                <TemplateCard key={t.id} t={t} busy={busy === t.id} onUse={() => use(t)} maker={role.isMaker} approver={role.canApprove} onStatus={(s) => setStatus(t, s)} used={fills.filter((f) => f.templateId === t.id).length} />
               ))}
             </div>
           )}
         </>
       ) : (
         <>
-          {role.isAdmin && (
+          {sharing && (
+            <ShareDialog kind="fill" id={sharing.id} title={sharing.title || "Untitled"} ownerEmail={sharing.createdBy} onClose={() => setSharing(null)} />
+          )}
+          {role.isAdmin && tab === "mine" && (
             <label className="mb-4 flex items-center gap-2 text-xs text-slate-600">
               <input type="checkbox" checked={everyone} onChange={(e) => setEveryone(e.target.checked)} /> Show everyone&apos;s sections
             </label>
           )}
-          {myFills.length === 0 ? (
+          {listed.length === 0 ? (
             <Card className="flex flex-col items-start gap-3">
-              <p className="text-slate-700">No sections yet. Pick a template to start one.</p>
+              <p className="text-slate-700">{tab === "shared" ? "Nobody has shared a section with you yet." : "No sections yet. Pick a template to start one."}</p>
               <Link href="/templates" className="text-sm font-medium text-indigo-600 underline">
                 Browse templates
               </Link>
             </Card>
           ) : (
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              {myFills.map((f) => (
+              {listed.map((f) => (
                 <FillCard
                   key={f.id}
                   f={f}
                   t={byId.get(f.templateId)}
-                  showOwner={everyone}
+                  showOwner={everyone || tab === "shared"}
+                  own={isMine(f) || role.isAdmin}
+                  onShare={role.userId ? () => setSharing(f) : undefined}
                   onDuplicate={async () => {
-                    const copy: Fill = { ...structuredClone(f), id: uid("sg").replace("_", "-"), title: `${f.title} (copy)`, createdBy: role.email || f.createdBy, createdAt: Date.now(), updatedAt: Date.now() };
+                    const copy: Fill = { ...structuredClone(f), id: uid("sg").replace("_", "-"), title: `${f.title} (copy)`, createdBy: role.email || f.createdBy, ownerId: role.userId || undefined, access: "edit", createdAt: Date.now(), updatedAt: Date.now() };
                     await store.saveFill(copy);
                     setFills((all) => [copy, ...all]);
                   }}
@@ -189,7 +202,23 @@ export function Gallery() {
   );
 }
 
-function TemplateCard({ t, busy, onUse, admin, onStatus, used }: { t: Template; busy: boolean; onUse: () => void; admin: boolean; onStatus: (s: Template["status"]) => void; used: number }) {
+function TemplateCard({
+  t,
+  busy,
+  onUse,
+  maker,
+  approver,
+  onStatus,
+  used,
+}: {
+  t: Template;
+  busy: boolean;
+  onUse: () => void;
+  maker: boolean;
+  approver: boolean;
+  onStatus: (s: Template["status"]) => void;
+  used: number;
+}) {
   const tv = latestVersion(t);
   const code = useMemo(() => compileScene(tv.scene, { rootClass: t.id }), [tv, t.id]);
   return (
@@ -203,7 +232,7 @@ function TemplateCard({ t, busy, onUse, admin, onStatus, used }: { t: Template; 
           <p className="sg-label mt-1">
             {t.projectName} · v{tv.version}
             {t.status === "retired" ? " · retired" : ""}
-            {admin ? ` · used ${used}×` : ""}
+            {maker ? ` · used ${used}×` : ""}
           </p>
         </div>
         {t.description && <p className="text-sm text-slate-600">{t.description}</p>}
@@ -224,11 +253,13 @@ function TemplateCard({ t, busy, onUse, admin, onStatus, used }: { t: Template; 
           <Button onClick={onUse} disabled={busy || t.status !== "approved"}>
             {busy ? "Starting…" : "Use template"}
           </Button>
-          {admin && (
+          {maker && (
+            <Link href={`/s/${t.sourceSectionId}`} className="rounded px-2 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-100">
+              Source
+            </Link>
+          )}
+          {approver && (
             <>
-              <Link href={`/s/${t.sourceSectionId}`} className="rounded px-2 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-100">
-                Source
-              </Link>
               <Button variant={t.status === "approved" ? "danger" : "ghost"} className="ml-auto px-2 py-1 text-[11px]" onClick={() => onStatus(t.status === "approved" ? "retired" : "approved")}>
                 {t.status === "approved" ? "Retire" : "Restore"}
               </Button>
@@ -240,7 +271,23 @@ function TemplateCard({ t, busy, onUse, admin, onStatus, used }: { t: Template; 
   );
 }
 
-function FillCard({ f, t, showOwner, onDuplicate, onDelete }: { f: Fill; t?: Template; showOwner: boolean; onDuplicate: () => void; onDelete: () => void }) {
+function FillCard({
+  f,
+  t,
+  showOwner,
+  own,
+  onShare,
+  onDuplicate,
+  onDelete,
+}: {
+  f: Fill;
+  t?: Template;
+  showOwner: boolean;
+  own: boolean;
+  onShare?: () => void;
+  onDuplicate: () => void;
+  onDelete: () => void;
+}) {
   const tv = t ? templateVersion(t, f.templateVersion) : null;
   const code = useMemo(() => (tv ? compileScene(applyContent(tv, f.content).scene, { rootClass: f.id }) : null), [tv, f]);
   const update = t && latestVersion(t).version > f.templateVersion;
@@ -258,15 +305,23 @@ function FillCard({ f, t, showOwner, onDuplicate, onDelete }: { f: Fill; t?: Tem
         <p className="sg-label">
           {t?.title ?? "Unknown template"} · {timeAgo(f.updatedAt)}
           {showOwner && f.createdBy ? ` · ${f.createdBy}` : ""}
+          {!own && f.access === "view" ? " · view only" : ""}
         </p>
         {update && <p className="text-xs font-medium text-amber-700">Template update available</p>}
         <div className="flex gap-1">
           <Button variant="ghost" className="px-2 py-1 text-[11px]" onClick={onDuplicate}>
             Duplicate
           </Button>
-          <Button variant="danger" className="ml-auto px-2 py-1 text-[11px]" onClick={onDelete}>
-            Delete
-          </Button>
+          {own && onShare && (
+            <Button variant="ghost" className="px-2 py-1 text-[11px]" onClick={onShare}>
+              Share
+            </Button>
+          )}
+          {own && (
+            <Button variant="danger" className="ml-auto px-2 py-1 text-[11px]" onClick={onDelete}>
+              Delete
+            </Button>
+          )}
         </div>
       </div>
     </div>

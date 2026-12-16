@@ -50,7 +50,7 @@ Answer with this JSON and nothing else:
 
 /** Claude reads a few PDF pages (pictures plus their text layer) into document blocks. Admins only, like every Claude call. */
 export async function POST(request: Request) {
-  const auth = await authorize(request, { admin: true });
+  const auth = await authorize(request, { maker: true });
   if ("denied" in auth) return auth.denied;
   const parsed = await readJson(request, pdfExtractRequest);
   if ("denied" in parsed) return parsed.denied;

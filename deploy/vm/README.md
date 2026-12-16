@@ -123,9 +123,12 @@ docker compose -p imagio ps          # wait until db, auth and rest show "health
 
 ## 4. Create Imagio's tables
 
+Run every file in `supabase/migrations/`, in name order:
+
 ```bash
-docker exec -i imagio-db psql -U postgres -v ON_ERROR_STOP=1 \
-  < /opt/imagio/app/supabase/migrations/20261212000000_imagio_schema.sql
+for f in /opt/imagio/app/supabase/migrations/*.sql; do
+  docker exec -i imagio-db psql -U postgres -v ON_ERROR_STOP=1 < "$f"
+done
 docker restart imagio-rest           # so the API sees the new schema
 ```
 

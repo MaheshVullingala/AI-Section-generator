@@ -53,7 +53,7 @@ Answer with this JSON and nothing else:
 
 /** Claude designs a new PDF template from the project's design system and the PDF's first pages. Admins only. */
 export async function POST(request: Request) {
-  const auth = await authorize(request, { admin: true });
+  const auth = await authorize(request, { maker: true });
   if ("denied" in auth) return auth.denied;
   const parsed = await readJson(request, pdfTemplateRequest);
   if ("denied" in parsed) return parsed.denied;

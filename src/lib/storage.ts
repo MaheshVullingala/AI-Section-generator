@@ -3,7 +3,13 @@ import { sg, supabase } from "./supabase";
 import { compileScene } from "./scene/compile";
 import { emptyDesignSystem, uid } from "./tokens";
 import type { Fill, Template } from "./template/types";
-import type { Project, Section, SectionSpec } from "./types";
+import type { Access, Project, Section, SectionSpec, Share } from "./types";
+
+export type ShareKind = "project" | "fill";
+export interface Person {
+  email: string;
+  role: string;
+}
 
 /**
  * Storage for projects and sections. The UI only talks to the `Store` interface,
@@ -27,6 +33,25 @@ export interface Store {
   getFill(id: string): Promise<Fill | null>;
   saveFill(f: Fill): Promise<void>;
   deleteFill(id: string): Promise<void>;
+  /** Everyone with a role, for the Share dialog. */
+  listPeople(): Promise<Person[]>;
+  listShares(kind: ShareKind, id: string): Promise<Share[]>;
+  setShare(kind: ShareKind, id: string, email: string, access: Access): Promise<void>;
+  removeShare(kind: ShareKind, id: string, email: string): Promise<void>;
+}
+
+/** Fields read from columns, never kept in the stored jsonb. */
+function stripProject(p: Project): Project {
+  const { access: _a, ownerId: _o, ...rest } = p;
+  void _a;
+  void _o;
+  return rest;
+}
+function stripFill(f: Fill): Fill {
+  const { access: _a, ownerId: _o, ...rest } = f;
+  void _a;
+  void _o;
+  return rest;
 }
 
 const P_KEY = "sg.projects.v2";
@@ -100,6 +125,17 @@ export const localStore: Store = {
   async deleteFill(id) {
     write(F_KEY, read<Fill>(F_KEY).filter((x) => x.id !== id));
   },
+  // This browser only: nobody to share with.
+  async listPeople() {
+    return [];
+  },
+  async listShares() {
+    return [];
+  },
+  async setShare() {
+    throw new Error("Sharing needs the shared database. Set up Supabase to share with your team.");
+  },
+  async removeShare() {},
 };
 
 /** Rows hold the whole object as jsonb, plus a few columns for listing and filtering. */
@@ -109,17 +145,50 @@ function check<T>(res: { data: T | null; error: { message: string } | null }): T
   return res.data as T;
 }
 
+type ProjectRow = { data: Project; workspace_id?: string | null; created_by?: string | null; access?: Access | null };
+type FillRow = { data: Fill; created_by?: string | null; access?: Access | null };
+const PROJECT_COLS = "data, workspace_id, created_by, access:project_my_access";
+const FILL_COLS = "data, created_by, access:fill_my_access";
+/**
+ * Until the team-roles migration (20261216000000) runs, the workspace and access columns don't
+ * exist. Then reads fall back to the plain data column, and the app works as it did before.
+ */
+let teamSchema = true;
+const missingColumn = (e: { message: string; code?: string } | null) => !!e && (e.code === "42703" || e.code === "PGRST204" || /column|project_my_access|fill_my_access|schema cache/i.test(e.message));
+
+async function selectRows<R>(cols: string, build: (cols: string) => PromiseLike<{ data: unknown; error: { message: string; code?: string } | null }>): Promise<R> {
+  if (teamSchema) {
+    const res = await build(cols);
+    if (!missingColumn(res.error)) return check(res as { data: R | null; error: { message: string } | null });
+    teamSchema = false;
+  }
+  return check((await build("data")) as { data: R | null; error: { message: string } | null });
+}
+const fromProjectRow = (r: ProjectRow): Project => ({
+  ...r.data,
+  ...(r.workspace_id !== undefined ? { workspaceId: r.workspace_id } : {}),
+  ...(r.created_by ? { ownerId: r.created_by } : {}),
+  ...(r.access ? { access: r.access } : {}),
+});
+const fromFillRow = (r: FillRow): Fill => ({ ...r.data, ...(r.created_by ? { ownerId: r.created_by } : {}), ...(r.access ? { access: r.access } : {}) });
+const shareTable = (kind: ShareKind) => (kind === "project" ? "project_shares" : "fill_shares");
+const shareKey = (kind: ShareKind) => (kind === "project" ? "project_id" : "fill_id");
+
 /** Shared store in the section_gen schema of Imagio's Supabase database. */
 export const supabaseStore: Store = {
   async listProjects() {
-    return check(await sg().from("projects").select("data").order("updated_at", { ascending: false }))!.map((r: Row<Project>) => r.data);
+    const rows = await selectRows<ProjectRow[]>(PROJECT_COLS, (c) => sg().from("projects").select(c).order("updated_at", { ascending: false }));
+    return rows.map(fromProjectRow);
   },
   async getProject(id) {
-    return (check(await sg().from("projects").select("data").eq("id", id).maybeSingle()) as Row<Project> | null)?.data ?? null;
+    const row = await selectRows<ProjectRow | null>(PROJECT_COLS, (c) => sg().from("projects").select(c).eq("id", id).maybeSingle());
+    return row ? fromProjectRow(row) : null;
   },
   async saveProject(p) {
-    const data = { ...p, updatedAt: Date.now() };
-    check(await sg().from("projects").upsert({ id: p.id, kind: p.kind, name: p.name, data }));
+    const data = { ...stripProject(p), updatedAt: Date.now() };
+    const row: Record<string, unknown> = { id: p.id, kind: p.kind, name: p.name, data };
+    if (teamSchema && p.workspaceId !== undefined) row.workspace_id = p.workspaceId;
+    check(await sg().from("projects").upsert(row));
   },
   async deleteProject(id) {
     check(await sg().from("projects").delete().eq("id", id)); // sections cascade
@@ -150,29 +219,45 @@ export const supabaseStore: Store = {
     check(await sg().from("templates").upsert({ id: t.id, title: t.title, status: t.status, project_id: t.projectId, data }));
   },
   async listFills() {
-    return check(await sg().from("fills").select("data").order("updated_at", { ascending: false }))!.map((r: Row<Fill>) => r.data);
+    const rows = await selectRows<FillRow[]>(FILL_COLS, (c) => sg().from("fills").select(c).order("updated_at", { ascending: false }));
+    return rows.map(fromFillRow);
   },
   async getFill(id) {
-    return (check(await sg().from("fills").select("data").eq("id", id).maybeSingle()) as Row<Fill> | null)?.data ?? null;
+    const row = await selectRows<FillRow | null>(FILL_COLS, (c) => sg().from("fills").select(c).eq("id", id).maybeSingle());
+    return row ? fromFillRow(row) : null;
   },
   async saveFill(f) {
-    const data = { ...f, updatedAt: Date.now() };
+    const data = { ...stripFill(f), updatedAt: Date.now() };
     check(await sg().from("fills").upsert({ id: f.id, template_id: f.templateId, title: f.title, data }));
   },
   async deleteFill(id) {
     check(await sg().from("fills").delete().eq("id", id));
+  },
+  async listPeople() {
+    return (check(await sg().rpc("team_people")) as Person[] | null) ?? [];
+  },
+  async listShares(kind, id) {
+    return (check(await sg().from(shareTable(kind)).select("email, access").eq(shareKey(kind), id).order("email")) as Share[] | null) ?? [];
+  },
+  async setShare(kind, id, email, access) {
+    const shared_by = (await supabase?.auth.getUser())?.data.user?.email?.toLowerCase() ?? null;
+    check(await sg().from(shareTable(kind)).upsert({ [shareKey(kind)]: id, email: email.trim().toLowerCase(), access, shared_by }, { onConflict: `${shareKey(kind)},email` }));
+  },
+  async removeShare(kind, id, email) {
+    check(await sg().from(shareTable(kind)).delete().eq(shareKey(kind), id).eq("email", email));
   },
 };
 
 /** The store the app uses: shared Supabase when configured, otherwise this browser only. */
 export const store: Store = supabase ? supabaseStore : localStore;
 
-export function newProject(name: string, kind: Project["kind"] = "project"): Project {
+export function newProject(name: string, kind: Project["kind"] = "project", workspaceId: string | null = null): Project {
   const now = Date.now();
   return {
     id: uid("p"),
     name,
     kind,
+    workspaceId,
     businessType: "",
     businessDescription: "",
     designSystem: emptyDesignSystem(kind === "blank" ? "Default" : `${name} design system`),
@@ -224,11 +309,15 @@ export function duplicateSection(s: Section): Section {
   };
 }
 
-/** The shared "Quick sections" project that holds blank sections. */
-export async function blankProject(): Promise<Project> {
-  const existing = (await store.listProjects()).find((p) => p.kind === "blank");
+/**
+ * The "Quick sections" project that holds blank sections: one you can edit, preferably in the
+ * given workspace. Made in that workspace (or your Personal space) when there isn't one.
+ */
+export async function blankProject(workspaceId: string | null = null): Promise<Project> {
+  const mine = (await store.listProjects()).filter((p) => p.kind === "blank" && p.access !== "view");
+  const existing = mine.find((p) => (p.workspaceId ?? null) === workspaceId) ?? (workspaceId === null ? mine[0] : undefined);
   if (existing) return existing;
-  const p = newProject("Quick sections", "blank");
+  const p = newProject("Quick sections", "blank", workspaceId);
   await store.saveProject(p);
   return p;
 }
