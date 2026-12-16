@@ -463,7 +463,7 @@ export function Home() {
             <h2 id="quick-h" className="text-[22px] font-bold text-slate-900">
               Quick sections <span className="ml-1 align-middle text-sm font-medium text-slate-500">default design system</span>
             </h2>
-            <ul className="divide-y divide-slate-200 overflow-hidden rounded-[18px] border border-slate-200 bg-white shadow-[var(--f-shadow)]">
+            <ul className="divide-y divide-slate-200 rounded-[18px] border border-slate-200 bg-white shadow-[var(--f-shadow)]">
               {quick.map((s) => (
                 <li key={s.id} className="px-4 py-3">
                   <SectionActions

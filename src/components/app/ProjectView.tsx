@@ -7,6 +7,8 @@ import type { Project, Section } from "@/lib/types";
 import { Preview } from "../Preview";
 import { Button, Card } from "../ui";
 import { SectionActions } from "./SectionActions";
+import { reviewBadge } from "@/lib/template/workflow";
+import { Badge } from "../template/ReviewSection";
 import { Shell, Swatches, timeAgo } from "./Shell";
 
 type Folder = "sections" | "pages";
@@ -17,6 +19,20 @@ const FOLDERS: { id: Folder; label: string; empty: string }[] = [
 /** kind wins; rows imported with the older `folder: "full-page"` tag also count as pages. */
 const isPage = (s: Section) => (s.kind ? s.kind === "page" : (s as { folder?: string }).folder === "full-page");
 const inFolder = (s: Section, f: Folder) => (isPage(s) ? "pages" : "sections") === f;
+
+/** Where a section stands: its review state, else whether it has a design yet. */
+export function sectionStatus(s: Section): { label: string; tone: "amber" | "red" | "green" | "slate" | "blue" } {
+  const r = reviewBadge(s);
+  if (r) return r;
+  if (s.versions.length) return { label: "Draft", tone: "blue" };
+  if (s.variants.length) return { label: "Pick a design", tone: "amber" };
+  return { label: "No design yet", tone: "slate" };
+}
+
+function StatusBadge({ section }: { section: Section }) {
+  const { label, tone } = sectionStatus(section);
+  return <Badge label={label} tone={tone} />;
+}
 
 export function ProjectView({ projectId }: { projectId: string }) {
   const router = useRouter();
@@ -120,9 +136,14 @@ export function ProjectView({ projectId }: { projectId: string }) {
                         <Link href={`/s/${s.id}`} className="font-semibold text-slate-900 hover:text-indigo-600">
                           <h2>{s.title}</h2>
                         </Link>
-                        <p className="sg-label mt-1">
-                          {s.versions.length ? `v${s.versions.length}` : "In progress"}
-                          {s.draft ? " + draft" : ""} · {timeAgo(s.updatedAt)}
+                        <p className="mt-1.5 flex flex-wrap items-center gap-2">
+                          <StatusBadge section={s} />
+                          <span className="sg-label">
+                            {s.versions.length ? `v${s.versions.length}` : ""}
+                            {s.draft ? " + unsaved edits" : ""}
+                            {s.versions.length || s.draft ? " · " : ""}
+                            {timeAgo(s.updatedAt)}
+                          </span>
                         </p>
                       </div>
                     }

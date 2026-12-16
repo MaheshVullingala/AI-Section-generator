@@ -8,7 +8,7 @@ import { duplicateNode, findNode, findParent, moveNode, removeNode, updateNode }
 import type { Scene } from "@/lib/scene/types";
 import { uid } from "@/lib/tokens";
 import type { Allowance, DesignSystem, SavedSection, SectionCode, SectionVersion } from "@/lib/types";
-import { ExportPanel } from "../ExportPanel";
+import { ExportButton } from "../ExportPanel";
 import { Preview } from "../Preview";
 import { Button, Card, Spinner, Textarea, cx } from "../ui";
 import { Inspector } from "./Inspector";
@@ -243,6 +243,7 @@ export function SectionEditor({
           breakpoints={section.spec.breakpoints}
           editor={mode === "edit" && scene ? editorBinding : undefined}
           toolbarExtra={modeToggle}
+          toolbarEnd={<ExportButton code={code} designSystem={designSystem} rootClass={rootClass} title={section.title} targetCms={section.spec.constraints?.targetCms} />}
         />
         {!scene && (
           <p className="rounded-md bg-slate-100 px-3 py-2 text-sm text-slate-600">
@@ -279,7 +280,6 @@ export function SectionEditor({
             )}
           </div>
         )}
-        <ExportPanel code={code} designSystem={designSystem} rootClass={rootClass} title={section.title} />
       </div>
 
       <aside className="space-y-4">
