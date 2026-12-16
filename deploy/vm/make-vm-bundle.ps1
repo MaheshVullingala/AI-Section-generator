@@ -31,6 +31,7 @@ $include = @(
   "tsconfig.json",
   "src",
   "public",
+  "docs",
   "supabase/migrations",
   "deploy/vm"
 )
