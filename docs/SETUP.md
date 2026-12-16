@@ -5,7 +5,7 @@ One page with everything needed to run Imagio, on a PC for development or on the
 | | Local PC | VM (production) |
 |---|---|---|
 | Database and sign-in | Supabase cloud project **imagio** | Self-hosted Supabase in `imagio-*` containers |
-| App | `npm run dev` on port 3000 | Docker container on port 3100, behind nginx |
+| App | `npm run dev` on port 3000 | Podman container on port 3100, behind nginx |
 | Settings file | `.env.local` in the app folder | Supabase `.env` + `imagio-app.env` in `/opt/imagio/supabase` |
 
 ---
@@ -24,7 +24,7 @@ One page with everything needed to run Imagio, on a PC for development or on the
 | AI | Anthropic API through the official `@anthropic-ai/sdk` |
 | Other libraries | `@supabase/supabase-js`, `pdfjs-dist` (PDF reading), `zod` (input checks) |
 | Tests and checks | Vitest, ESLint, TypeScript |
-| VM hosting | Docker or Podman, nginx in front, RHEL 9 |
+| VM hosting | Podman (rootful or rootless, same as content-intake) with podman-compose, nginx in front, RHEL 9 |
 
 ---
 
@@ -70,7 +70,7 @@ NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=sb_publishable_...
 SUPABASE_SERVICE_ROLE_KEY=sb_secret_...
 ```
 
-Never commit `.env.local` or `imagio-app.env`; both are ignored by git and Docker.
+Never commit `.env.local` or `imagio-app.env`; both are ignored by git and left out of the container image.
 
 ---
 
@@ -94,14 +94,14 @@ SQL Editor > paste the file's contents > Run. Then check, in the Supabase dashbo
 2. Start the stack (step 7), then create the tables:
    ```bash
    for f in /opt/imagio/app/supabase/migrations/*.sql; do
-     docker exec -i imagio-db psql -U postgres -v ON_ERROR_STOP=1 < "$f"
+     podman exec -i imagio-db psql -U postgres -v ON_ERROR_STOP=1 < "$f"
    done
-   docker restart imagio-rest
+   podman restart imagio-rest
    ```
 3. Copy the existing data from the cloud project, once: see [section 9](#9-move-the-existing-data-to-the-vm).
 
 **Backup (VM):**
-`docker exec imagio-db pg_dump -U postgres -Fc postgres > /opt/imagio/backups/imagio-$(date +%F).dump`
+`podman exec imagio-db pg_dump -U postgres -Fc postgres > /opt/imagio/backups/imagio-$(date +%F).dump`
 
 ---
 
@@ -220,29 +220,34 @@ Other commands:
 ```bash
 # 1. Supabase stack (database, auth, API, storage, studio)
 cd /opt/imagio/supabase
-docker compose -p imagio -f docker-compose.yml -f docker-compose.imagio.yml \
+podman compose -p imagio -f docker-compose.yml -f docker-compose.imagio.yml \
   up -d db auth rest storage imgproxy meta studio api-gw
 
 # 2. Build the app image (public values go in here)
 cd /opt/imagio/app
-docker build -t imagio:latest \
+podman build -t localhost/imagio:latest \
   --build-arg NEXT_PUBLIC_SUPABASE_URL=https://imagio-api.example.com \
   --build-arg NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY="$(grep '^ANON_KEY=' /opt/imagio/supabase/.env | cut -d= -f2-)" .
 
 # 3. Start the app (reads imagio-app.env)
 cd /opt/imagio/supabase
-docker compose -p imagio -f docker-compose.yml -f docker-compose.imagio.yml up -d app
+podman compose -p imagio -f docker-compose.yml -f docker-compose.imagio.yml up -d app
 ```
 
 | Job | Command (from `/opt/imagio/supabase`) |
 |---|---|
-| Status | `docker compose -p imagio ps` |
-| App logs | `docker logs -f imagio-app` |
-| Restart app | `docker restart imagio-app` |
-| Stop everything | `docker compose -p imagio -f docker-compose.yml -f docker-compose.imagio.yml down` |
+| Status | `podman ps --filter name=imagio` |
+| App logs | `podman logs -f imagio-app` |
+| Restart app | `podman restart imagio-app` |
+| Stop everything | `podman compose -p imagio -f docker-compose.yml -f docker-compose.imagio.yml down` |
+| Start on boot (once) | Rootless: `sudo loginctl enable-linger $USER` then `systemctl --user enable --now podman-restart.service`. Rootful: `sudo systemctl enable --now podman-restart.service` |
 | Update the app | Unpack the new bundle into `/opt/imagio/app`, run step 2, then step 3 |
 
-On Podman use `podman` and `podman compose` instead of `docker` and `docker compose`.
+**Rootful or rootless:** run Imagio the same way content-intake runs. If content-intake's
+containers show in `sudo podman ps` (rootful), put `sudo` in front of every `podman` command
+here. If they show in plain `podman ps` (rootless), use the commands as written.
+`podman compose` needs a provider; if it says none was found, install podman-compose
+(`sudo dnf install -y epel-release && sudo dnf install -y podman-compose`).
 Full VM walk-through: [deploy/vm/README.md](../deploy/vm/README.md).
 
 ---
@@ -288,7 +293,7 @@ is empty today (checked 2026-12-16), so there is nothing to move.
 3. **Check the VM can reach it** (outbound port 5432):
    ```bash
    OLD_DB_URL='postgresql://postgres.pgofjpabbdcmopyaidnq:PASSWORD@HOST:5432/postgres'
-   docker exec imagio-db psql "$OLD_DB_URL" -c "select count(*) from section_gen.sections"
+   podman exec imagio-db psql "$OLD_DB_URL" -c "select count(*) from section_gen.sections"
    ```
    It should print a number (12 on 2026-12-16). A timeout means the VM's firewall blocks
    outbound 5432: ask for it to be opened to `*.pooler.supabase.com` for the copy.
@@ -297,11 +302,11 @@ is empty today (checked 2026-12-16), so there is nothing to move.
    cd /opt/imagio/supabase
    OLD_DB_URL="$OLD_DB_URL" bash /opt/imagio/app/deploy/vm/copy-data.sh
    ```
-   On Podman add `DOCKER=podman` in front. At the end it prints row counts: accounts, projects,
+   Rootful Podman: `sudo OLD_DB_URL="$OLD_DB_URL" bash ...` instead. At the end it prints row counts: accounts, projects,
    sections, templates, fills, usage events, access list, roles.
 5. **Refresh the API and check:**
    ```bash
-   docker restart imagio-rest
+   podman restart imagio-rest
    ```
    Open the VM app, sign in with your usual email and password, and check that projects,
    sections and templates are there. Studio (`https://imagio-api.example.com`) > Table editor >
@@ -313,9 +318,9 @@ is empty today (checked 2026-12-16), so there is nothing to move.
 **If it fails halfway:** the VM database may hold part of the data. Start clean by recreating
 the tables, then run step 4 again:
 ```bash
-docker exec -i imagio-db psql -U postgres -c "drop schema section_gen cascade; delete from auth.identities; delete from auth.users;"
+podman exec -i imagio-db psql -U postgres -c "drop schema section_gen cascade; delete from auth.identities; delete from auth.users;"
 for f in /opt/imagio/app/supabase/migrations/*.sql; do
-  docker exec -i imagio-db psql -U postgres -v ON_ERROR_STOP=1 < "$f"
+  podman exec -i imagio-db psql -U postgres -v ON_ERROR_STOP=1 < "$f"
 done
 ```
 Only do this on the new VM database, never on the cloud project.
