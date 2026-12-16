@@ -33,7 +33,7 @@ Answer with this JSON and nothing else:
 
 /** Claude improves an automatically drafted list of a template's editable parts. Admins only. */
 export async function POST(request: Request) {
-  const auth = await authorize(request, { admin: true });
+  const auth = await authorize(request, { maker: true });
   if ("denied" in auth) return auth.denied;
   const parsed = await readJson(request, templateSlotsRequest);
   if ("denied" in parsed) return parsed.denied;

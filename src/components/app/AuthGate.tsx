@@ -8,19 +8,52 @@ type Access = "loading" | "signed-out" | "no-access" | "ok";
 const SessionContext = createContext<Session | null>(null);
 export const useSession = () => useContext(SessionContext);
 
+export type RoleName = "admin" | "designer" | "developer" | "user";
+export const ROLE_LABELS: Record<RoleName, string> = { admin: "Admin", designer: "Web Designer", developer: "Web Developer", user: "User" };
+export interface WorkspaceRef {
+  id: string;
+  name: string;
+}
+
 /**
- * Two roles: admins build sections with Claude, review and approve them as templates;
- * users fill approved templates and copy the code. Admins can view the app as a user.
+ * Four roles. Admins have everything. Web designers and web developers ("makers") build sections
+ * with AI and work on projects, without admin controls; some also have the Can approve switch.
+ * Users fill approved templates and copy the code. Makers can view the app as a user.
  */
 export interface Role {
-  /** What the app shows: false while an admin is viewing as a user. */
+  role: RoleName;
+  /** Admin controls (Admin page, budgets). false while viewing as a user. */
   isAdmin: boolean;
+  /** Projects, AI design, studios and review. false while viewing as a user. */
+  isMaker: boolean;
+  /** Can approve designs as templates. false while viewing as a user. */
+  canApprove: boolean;
+  /** Workspaces the person belongs to (admins: all of them). */
+  workspaces: WorkspaceRef[];
   realAdmin: boolean;
+  realMaker: boolean;
   viewAsUser: boolean;
   setViewAsUser: (v: boolean) => void;
   email: string;
+  /** The signed-in account's id, to tell your own projects and fills from shared ones. */
+  userId: string;
 }
-const RoleContext = createContext<Role>({ isAdmin: true, realAdmin: true, viewAsUser: false, setViewAsUser: () => {}, email: "" });
+type Profile = { role: RoleName; is_admin: boolean; is_maker: boolean; can_approve: boolean; workspaces: WorkspaceRef[] };
+// Without Supabase (local development) everyone is an admin.
+const LOCAL: Profile = { role: "admin", is_admin: true, is_maker: true, can_approve: true, workspaces: [] };
+const RoleContext = createContext<Role>({
+  role: "admin",
+  isAdmin: true,
+  isMaker: true,
+  canApprove: true,
+  workspaces: [],
+  realAdmin: true,
+  realMaker: true,
+  viewAsUser: false,
+  setViewAsUser: () => {},
+  email: "",
+  userId: "",
+});
 export const useRole = () => useContext(RoleContext);
 const VIEW_KEY = "forma.viewAsUser";
 
@@ -31,8 +64,7 @@ const VIEW_KEY = "forma.viewAsUser";
 export function AuthGate({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
   const [access, setAccess] = useState<Access>(supabase ? "loading" : "ok");
-  // Without Supabase (local development) everyone is an admin.
-  const [admin, setAdmin] = useState(!supabase);
+  const [profile, setProfile] = useState<Profile | null>(supabase ? null : LOCAL);
   const [viewAsUser, setViewAs] = useState(false);
   useEffect(() => {
     // Read after mount so server and browser render the same first frame.
@@ -54,9 +86,15 @@ export function AuthGate({ children }: { children: ReactNode }) {
       if (cancelled) return;
       setSession(s);
       if (!s) return setAccess("signed-out");
-      const [{ data }, adminRes] = await Promise.all([sg().rpc("is_member"), sg().rpc("is_admin")]);
+      const [{ data }, prof] = await Promise.all([sg().rpc("is_member"), sg().rpc("my_profile")]);
+      let next: Profile | null = (prof.data as Profile | null) ?? null;
+      if (prof.error) {
+        // Before the roles migration runs there's no my_profile: fall back to the two old roles.
+        const { data: isAdmin } = await sg().rpc("is_admin");
+        next = isAdmin === true ? { ...LOCAL } : { role: "user", is_admin: false, is_maker: false, can_approve: false, workspaces: [] };
+      }
       if (cancelled) return;
-      setAdmin(adminRes.data === true);
+      setProfile(next);
       setAccess(data === true ? "ok" : "no-access");
     };
     supabase.auth.getSession().then(({ data }) => evaluate(data.session));
@@ -83,7 +121,21 @@ export function AuthGate({ children }: { children: ReactNode }) {
         </button>
       </Centered>
     );
-  const role: Role = { isAdmin: admin && !viewAsUser, realAdmin: admin, viewAsUser: admin && viewAsUser, setViewAsUser, email: session?.user.email ?? "" };
+  const p = profile ?? { role: "user" as const, is_admin: false, is_maker: false, can_approve: false, workspaces: [] };
+  const asUser = p.is_maker && viewAsUser;
+  const role: Role = {
+    role: p.role,
+    isAdmin: p.is_admin && !asUser,
+    isMaker: p.is_maker && !asUser,
+    canApprove: p.can_approve && !asUser,
+    workspaces: p.workspaces ?? [],
+    realAdmin: p.is_admin,
+    realMaker: p.is_maker,
+    viewAsUser: asUser,
+    setViewAsUser,
+    email: session?.user.email ?? "",
+    userId: session?.user.id ?? "",
+  };
   return (
     <SessionContext.Provider value={session}>
       <RoleContext.Provider value={role}>{children}</RoleContext.Provider>
@@ -239,20 +291,22 @@ function SignIn() {
 export function AccountMenu() {
   const session = useSession();
   const role = useRole();
-  const toggle = role.realAdmin ? (
+  const toggle = role.realMaker ? (
     <button
       className={`rounded-full px-2.5 py-1 font-medium ${role.viewAsUser ? "bg-amber-100 text-amber-800" : "hover:bg-[color-mix(in_srgb,currentColor_12%,transparent)]"}`}
       title="See Imagio the way users do: templates and their own sections only"
       onClick={() => role.setViewAsUser(!role.viewAsUser)}
     >
-      {role.viewAsUser ? "Viewing as user · back to admin" : "View as user"}
+      {role.viewAsUser ? `Viewing as user · back to ${ROLE_LABELS[role.role]}` : "View as user"}
     </button>
   ) : null;
   if (!supabase || !session) return toggle ? <div className="flex items-center text-xs">{toggle}</div> : null;
   return (
     <div className="flex items-center gap-1.5 text-xs">
       {toggle}
-      <span className="hidden max-w-40 truncate opacity-75 xl:inline">{session.user.email}</span>
+      <span className="hidden max-w-48 truncate opacity-75 xl:inline" title={`${session.user.email} · ${ROLE_LABELS[role.role]}${role.canApprove && role.role !== "admin" ? " · can approve" : ""}`}>
+        {session.user.email} · {ROLE_LABELS[role.role]}
+      </span>
       <button className="rounded-full px-2.5 py-1 font-medium hover:bg-[color-mix(in_srgb,currentColor_12%,transparent)]" onClick={() => supabase!.auth.signOut()}>
         Sign out
       </button>

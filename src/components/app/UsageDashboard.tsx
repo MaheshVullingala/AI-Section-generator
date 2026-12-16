@@ -4,6 +4,7 @@ import { allowanceLevel, fetchAllowance, publishAllowance, usd, usedFraction, ty
 import { sg, supabase } from "@/lib/supabase";
 import type { Allowance } from "@/lib/types";
 import { Button, Card, Input, Select, cx } from "../ui";
+import { ROLE_LABELS, type RoleName } from "./AuthGate";
 import { Shell } from "./Shell";
 import { RequestMore } from "./Usage";
 
@@ -56,7 +57,7 @@ interface Settings {
 
 const BAR: Record<AllowanceLevel, string> = { none: "bg-indigo-600", ok: "bg-indigo-600", warn: "bg-amber-700", high: "bg-red-600", over: "bg-red-600" };
 const num = (n: unknown) => Number(n ?? 0);
-const roleName = (r: string) => (r === "admin" ? "Admin" : r === "user" ? "User" : r);
+const roleName = (r: string) => ROLE_LABELS[r as RoleName] ?? r;
 const tokens = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${(n / 1e3).toFixed(0)}K` : String(n));
 const money = (n: number) => (n > 0 && n < 0.01 ? "<$0.01" : `$${n.toFixed(2)}`);
 /** "design:clean" -> "design", "refine:focused" -> "refine". Labels with "(turn 2)" are the same job. */

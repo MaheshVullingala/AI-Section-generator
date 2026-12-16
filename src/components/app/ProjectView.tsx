@@ -10,6 +10,8 @@ import { SectionActions } from "./SectionActions";
 import { reviewBadge } from "@/lib/template/workflow";
 import { Badge } from "../template/ReviewSection";
 import { Shell, Swatches, timeAgo } from "./Shell";
+import { useRole } from "./AuthGate";
+import { ShareDialog } from "./ShareDialog";
 
 type Folder = "sections" | "pages";
 const FOLDERS: { id: Folder; label: string; empty: string }[] = [
@@ -39,6 +41,8 @@ export function ProjectView({ projectId }: { projectId: string }) {
   const folder: Folder = useSearchParams().get("folder") === "pages" ? "pages" : "sections";
   const [project, setProject] = useState<Project | null | undefined>(undefined);
   const [sections, setSections] = useState<Section[]>([]);
+  const [sharing, setSharing] = useState(false);
+  const { workspaces, userId } = useRole();
 
   useEffect(() => {
     let live = true;
@@ -67,16 +71,24 @@ export function ProjectView({ projectId }: { projectId: string }) {
   };
 
   const shown = sections.filter((s) => inFolder(s, folder));
+  const viewOnly = project.access === "view";
+  const ws = workspaces.find((w) => w.id === project.workspaceId);
+  const place = ws ? `${ws.name} workspace` : !project.ownerId || project.ownerId === userId ? "Personal" : viewOnly ? "Shared with you · view only" : "Shared with you";
 
   return (
     <Shell
       crumbs={[{ label: project.name }]}
       actions={
         <>
+          {!viewOnly && userId && (
+            <Button variant="ghost" onClick={() => setSharing(true)}>
+              Share
+            </Button>
+          )}
           <Link href={`/p/${project.id}/settings`} className="rounded px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100 hover:text-indigo-600">
             Design system & settings
           </Link>
-          <Button onClick={create}>New section</Button>
+          {!viewOnly && <Button onClick={create}>New section</Button>}
         </>
       }
     >
@@ -84,12 +96,17 @@ export function ProjectView({ projectId }: { projectId: string }) {
         <div>
           <h1 className="text-3xl font-bold text-slate-900">{project.name}</h1>
           <p className="sg-label mt-1">
+            {userId ? `${place} · ` : ""}
             {project.businessType || "Business type not set"} · {project.designSystem.name}
           </p>
         </div>
         <Swatches colors={project.designSystem.colors} max={8} />
       </div>
 
+      {sharing && <ShareDialog kind="project" id={project.id} title={project.name} note={ws ? `Everyone in ${ws.name} already has access. Add people from outside the workspace here.` : undefined} onClose={() => setSharing(false)} />}
+      {viewOnly && (
+        <p className="mb-5 rounded-md bg-amber-50 px-4 py-3 text-sm text-amber-900">You can view this project, but not change it. Ask its owner for edit access.</p>
+      )}
       <nav className="mb-5 flex gap-1 border-b border-slate-200" aria-label="Folders">
         {FOLDERS.map((f) => {
           const on = folder === f.id;
@@ -111,7 +128,7 @@ export function ProjectView({ projectId }: { projectId: string }) {
       {shown.length === 0 ? (
         <Card className="flex flex-col items-start gap-3">
           <p className="text-slate-700">{FOLDERS.find((f) => f.id === folder)?.empty}</p>
-          {folder === "sections" && <Button onClick={create}>Create a section</Button>}
+          {folder === "sections" && !viewOnly && <Button onClick={create}>Create a section</Button>}
         </Card>
       ) : (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">

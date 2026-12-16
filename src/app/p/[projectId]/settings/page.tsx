@@ -1,13 +1,13 @@
-import { AdminOnly } from "@/components/app/Shell";
+import { MakerOnly } from "@/components/app/Shell";
 import { Suspense } from "react";
 import { ProjectSettings } from "@/components/app/ProjectSettings";
 
 async function Content({ params }: { params: Promise<{ projectId: string }> }) {
   const { projectId } = await params;
   return (
-    <AdminOnly>
+    <MakerOnly>
       <ProjectSettings projectId={projectId} />
-    </AdminOnly>
+    </MakerOnly>
   );
 }
 

@@ -1,13 +1,13 @@
 import { Suspense } from "react";
-import { AdminOnly } from "@/components/app/Shell";
+import { MakerOnly } from "@/components/app/Shell";
 import { ReviewSection } from "@/components/template/ReviewSection";
 
 async function Content({ params }: { params: Promise<{ sectionId: string }> }) {
   const { sectionId } = await params;
   return (
-    <AdminOnly>
+    <MakerOnly>
       <ReviewSection sectionId={sectionId} />
-    </AdminOnly>
+    </MakerOnly>
   );
 }
 

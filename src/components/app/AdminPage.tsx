@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { authHeaders, sg, supabase } from "@/lib/supabase";
 import { Button, Card, Input, Select, cx } from "../ui";
-import { useRole } from "./AuthGate";
+import { ROLE_LABELS, useRole, type RoleName } from "./AuthGate";
 import { Shell } from "./Shell";
 import { AdminDashboard } from "./UsageDashboard";
 
@@ -10,15 +10,20 @@ type AccessRequest = { id: number; email: string; name: string; note: string; st
 type Data = {
   requests: AccessRequest[];
   allowed: { pattern: string; created_at: string }[];
-  roles: { email: string; role: string }[];
+  roles: { email: string; role: string; can_approve?: boolean }[];
   codes: { email: string; expires_at: string; attempts: number }[];
   settings: { allowed_domains: string[]; code_valid_days: number } | null;
+  workspaces: { id: string; name: string }[];
+  members: { workspace_id: string; email: string }[];
 };
+const ROLE_ORDER: RoleName[] = ["admin", "designer", "developer", "user"];
+const isMakerRole = (r?: string) => r === "admin" || r === "designer" || r === "developer";
 type Issued = { email: string; code: string; expires_at: string };
 
 const TABS = [
   { id: "requests", label: "Access requests" },
   { id: "members", label: "Members" },
+  { id: "workspaces", label: "Workspaces" },
   { id: "usage", label: "Usage and budgets" },
   { id: "settings", label: "Settings" },
 ] as const;
@@ -112,6 +117,8 @@ export function AdminPage() {
           <Requests requests={data.requests} busy={busy} act={act} />
         ) : tab === "members" ? (
           <Members data={data} busy={busy} act={act} />
+        ) : tab === "workspaces" ? (
+          <Workspaces data={data} busy={busy} act={act} />
         ) : (
           <Settings settings={data.settings} onSaved={load} />
         )}
@@ -228,6 +235,14 @@ function Members({ data, busy, act }: { data: Data; busy: boolean; act: (b: obje
   const [newEmail, setNewEmail] = useState("");
   const [now] = useState(() => Date.now());
   const roleOf = new Map(data.roles.map((r) => [r.email, r.role]));
+  const approverOf = new Map(data.roles.map((r) => [r.email, !!r.can_approve]));
+  const wsName = new Map(data.workspaces.map((w) => [w.id, w.name]));
+  const wsOf = (email: string) =>
+    data.members
+      .filter((m) => m.email === email)
+      .map((m) => wsName.get(m.workspace_id))
+      .filter(Boolean)
+      .join(", ");
   const codeOf = new Map(data.codes.map((c) => [c.email, c]));
   const status = (email: string) => {
     const c = codeOf.get(email);
@@ -243,7 +258,7 @@ function Members({ data, busy, act }: { data: Data; busy: boolean; act: (b: obje
   };
   return (
     <div className="space-y-6">
-      <Table head={["Email", "Role", "Status", ""]} empty="Nobody has access yet.">
+      <Table head={["Email", "Role", "Can approve", "Workspaces", "Status", ""]} empty="Nobody has access yet.">
         {data.allowed.map(({ pattern }) => {
           const isPattern = pattern.includes("%") || pattern.includes("_");
           const self = pattern === me.toLowerCase();
@@ -259,16 +274,40 @@ function Members({ data, busy, act }: { data: Data; busy: boolean; act: (b: obje
                 ) : (
                   <Select
                     aria-label={`Role for ${pattern}`}
-                    className="w-28"
+                    className="w-40"
                     disabled={busy || self}
                     value={roleOf.get(pattern) ?? "user"}
                     onChange={(e) => act({ action: "role", email: pattern, role: e.target.value })}
                   >
-                    <option value="user">User</option>
-                    <option value="admin">Admin</option>
+                    {ROLE_ORDER.map((r) => (
+                      <option key={r} value={r}>
+                        {ROLE_LABELS[r]}
+                      </option>
+                    ))}
                   </Select>
                 )}
               </td>
+              <td className="px-4 py-3 text-sm">
+                {isPattern ? (
+                  "—"
+                ) : roleOf.get(pattern) === "admin" ? (
+                  <span className="text-slate-500">Always</span>
+                ) : roleOf.get(pattern) === "designer" || roleOf.get(pattern) === "developer" ? (
+                  <label className="flex items-center gap-2">
+                    <input
+                      type="checkbox"
+                      disabled={busy}
+                      checked={approverOf.get(pattern) ?? false}
+                      onChange={(e) => act({ action: "approver", email: pattern, canApprove: e.target.checked })}
+                      aria-label={`${pattern} can approve designs`}
+                    />
+                    <span className="text-slate-600">{approverOf.get(pattern) ? "Yes" : "No"}</span>
+                  </label>
+                ) : (
+                  <span className="text-slate-400">—</span>
+                )}
+              </td>
+              <td className="px-4 py-3 text-sm text-slate-600">{isPattern || !isMakerRole(roleOf.get(pattern)) ? "—" : wsOf(pattern) || <span className="text-slate-400">None</span>}</td>
               <td className="px-4 py-3 text-sm">{isPattern ? "—" : status(pattern)}</td>
               <td className="px-4 py-3 text-right whitespace-nowrap">
                 {!isPattern && (
@@ -294,7 +333,123 @@ function Members({ data, busy, act }: { data: Data; busy: boolean; act: (b: obje
           </label>
           <Button disabled={busy}>Add and get a code</Button>
         </form>
-        <p className="mt-2 text-xs text-slate-500">They join as a user. Their monthly allowance is set under Usage and budgets.</p>
+        <p className="mt-2 text-xs text-slate-500">
+          They join as a User; change the role in the table. Web Designers and Web Developers work like admins without the Admin page, and the Can approve switch lets
+          them approve designs as templates. Add them to a workspace under Workspaces. Monthly allowances are set under Usage and budgets.
+        </p>
+      </Card>
+    </div>
+  );
+}
+
+/** Team workspaces: groups that own projects together. Every member sees the workspace's projects. */
+function Workspaces({ data, busy, act }: { data: Data; busy: boolean; act: (b: object) => void }) {
+  const [name, setName] = useState("");
+  const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null);
+  const [adding, setAdding] = useState<Record<string, string>>({});
+  const makers = data.roles.filter((r) => isMakerRole(r.role)).map((r) => r.email);
+  const roleOf = new Map(data.roles.map((r) => [r.email, r.role]));
+  const create = (e: FormEvent) => {
+    e.preventDefault();
+    if (!name.trim()) return;
+    act({ action: "ws_create", name });
+    setName("");
+  };
+  return (
+    <div className="space-y-6">
+      <p className="max-w-3xl text-sm text-slate-600">
+        Every project belongs to a workspace (or to its creator&apos;s Personal space). Members of a workspace can open and edit all of its projects. Admins see every workspace.
+        Users don&apos;t join workspaces; they work from templates.
+      </p>
+      <div className="grid gap-4 lg:grid-cols-2">
+        {data.workspaces.map((w) => {
+          const members = data.members.filter((m) => m.workspace_id === w.id).map((m) => m.email);
+          const candidates = makers.filter((e) => !members.includes(e));
+          return (
+            <Card key={w.id} className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                {renaming?.id === w.id ? (
+                  <form
+                    className="flex flex-1 gap-2"
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      act({ action: "ws_rename", workspaceId: w.id, name: renaming.name });
+                      setRenaming(null);
+                    }}
+                  >
+                    <Input aria-label="Workspace name" value={renaming.name} onChange={(e) => setRenaming({ id: w.id, name: e.target.value })} className="py-1.5" autoFocus />
+                    <Button disabled={busy}>Save</Button>
+                    <Button type="button" variant="ghost" onClick={() => setRenaming(null)}>
+                      Cancel
+                    </Button>
+                  </form>
+                ) : (
+                  <>
+                    <h2 className="font-display text-lg font-semibold text-slate-900">{w.name}</h2>
+                    <span className="flex gap-1">
+                      <Button variant="ghost" className="px-2 py-1 text-xs" onClick={() => setRenaming({ id: w.id, name: w.name })}>
+                        Rename
+                      </Button>
+                      <Button
+                        variant="danger"
+                        className="px-2 py-1 text-xs"
+                        disabled={busy}
+                        onClick={() => confirm(`Delete the ${w.name} workspace? It must have no projects left.`) && act({ action: "ws_delete", workspaceId: w.id })}
+                      >
+                        Delete
+                      </Button>
+                    </span>
+                  </>
+                )}
+              </div>
+              <ul className="divide-y divide-slate-100 rounded-xl border border-slate-200 text-sm">
+                {members.length ? (
+                  members.map((m) => (
+                    <li key={m} className="flex items-center justify-between gap-2 px-3 py-2">
+                      <span className="min-w-0 truncate">
+                        {m} <span className="text-xs text-slate-500">{ROLE_LABELS[roleOf.get(m) as RoleName] ?? ""}</span>
+                      </span>
+                      <Button variant="danger" className="px-2 py-1 text-xs" disabled={busy} onClick={() => act({ action: "ws_remove", workspaceId: w.id, email: m })}>
+                        Remove
+                      </Button>
+                    </li>
+                  ))
+                ) : (
+                  <li className="px-3 py-2 text-slate-500">No members yet.</li>
+                )}
+              </ul>
+              <form
+                className="flex gap-2"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const email = adding[w.id];
+                  if (!email) return;
+                  act({ action: "ws_add", workspaceId: w.id, email });
+                  setAdding({ ...adding, [w.id]: "" });
+                }}
+              >
+                <Select aria-label={`Add someone to ${w.name}`} value={adding[w.id] ?? ""} onChange={(e) => setAdding({ ...adding, [w.id]: e.target.value })} disabled={busy || !candidates.length}>
+                  <option value="">{candidates.length ? "Add a person…" : "Everyone on the design team is in"}</option>
+                  {candidates.map((e) => (
+                    <option key={e} value={e}>
+                      {e} · {ROLE_LABELS[roleOf.get(e) as RoleName]}
+                    </option>
+                  ))}
+                </Select>
+                <Button disabled={busy || !adding[w.id]}>Add</Button>
+              </form>
+            </Card>
+          );
+        })}
+      </div>
+      <Card>
+        <form onSubmit={create} className="flex flex-wrap items-end gap-3">
+          <label className="block min-w-64 flex-1 space-y-1.5">
+            <span className="text-sm font-medium text-slate-800">New workspace</span>
+            <Input placeholder="e.g. Brand team" maxLength={60} value={name} onChange={(e) => setName(e.target.value)} />
+          </label>
+          <Button disabled={busy || !name.trim()}>Create workspace</Button>
+        </form>
       </Card>
     </div>
   );

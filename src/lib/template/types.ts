@@ -142,6 +142,9 @@ export interface Fill {
   title: string;
   content: FillContent;
   createdBy?: string; // email
+  /** Read from the database, never stored in data: the owner's account id and your access. */
+  ownerId?: string;
+  access?: "edit" | "view";
   createdAt: number;
   updatedAt: number;
 }

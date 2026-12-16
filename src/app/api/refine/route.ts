@@ -10,7 +10,7 @@ export const maxDuration = 300;
 
 /** Applies one change request to the current design, optionally scoped to one element. */
 export async function POST(request: Request) {
-  const auth = await authorize(request, { admin: true });
+  const auth = await authorize(request, { maker: true });
   if ("denied" in auth) return auth.denied;
   const { member } = auth;
   const parsed = await readJson(request, refineRequest);

@@ -132,8 +132,20 @@ export interface Project {
   defaults: ProjectDefaults;
   /** PDF templates made for this project (the built-in ones aren't stored). */
   pdfTemplates?: PdfTemplate[];
+  /** The team workspace that owns it; null or missing = the creator's Personal space. Stored as a column. */
+  workspaceId?: string | null;
+  /** Read from the database, never stored in data: the creator's account id and your access. */
+  ownerId?: string;
+  access?: Access;
   createdAt: number;
   updatedAt: number;
+}
+
+/** What the signed-in person may do with a shared project or filled template. */
+export type Access = "edit" | "view";
+export interface Share {
+  email: string;
+  access: Access;
 }
 
 export interface ChatImage {

@@ -348,31 +348,35 @@ export function ReviewSection({ sectionId }: { sectionId: string }) {
               </ol>
               <Textarea value={note} onChange={(e) => setNote(e.target.value)} placeholder="Comment, or what to change. With Approve, it's shown to users as the update note." className="min-h-16 py-1.5" />
               <div className="flex flex-wrap gap-2">
-                <Button
-                  disabled={busy || !canApprove}
-                  title={canApprove ? "" : "Run the item tests, tick every checklist item, name the template and keep at least one editable field"}
-                  onClick={() =>
-                    act(async () => {
-                      if (saveTimer.current) clearTimeout(saveTimer.current);
-                      const { template } = await approve(sectionRef.current!, project, role.email || "admin", note.trim());
-                      router.push(`/templates?t=${template.id}`);
-                    })
-                  }
-                >
-                  {review.templateId ? "Approve update" : "Approve and publish"}
-                </Button>
-                <Button
-                  variant="secondary"
-                  disabled={busy || !note.trim()}
-                  onClick={() =>
-                    act(async () => {
-                      await persist(requestChanges(sectionRef.current!, role.email || "admin", note.trim()), true);
-                      setNote("");
-                    })
-                  }
-                >
-                  Request changes
-                </Button>
+                {role.canApprove && (
+                  <Button
+                    disabled={busy || !canApprove}
+                    title={canApprove ? "" : "Run the item tests, tick every checklist item, name the template and keep at least one editable field"}
+                    onClick={() =>
+                      act(async () => {
+                        if (saveTimer.current) clearTimeout(saveTimer.current);
+                        const { template } = await approve(sectionRef.current!, project, role.email || "admin", note.trim());
+                        router.push(`/templates?t=${template.id}`);
+                      })
+                    }
+                  >
+                    {review.templateId ? "Approve update" : "Approve and publish"}
+                  </Button>
+                )}
+                {role.canApprove && (
+                  <Button
+                    variant="secondary"
+                    disabled={busy || !note.trim()}
+                    onClick={() =>
+                      act(async () => {
+                        await persist(requestChanges(sectionRef.current!, role.email || "admin", note.trim()), true);
+                        setNote("");
+                      })
+                    }
+                  >
+                    Request changes
+                  </Button>
+                )}
                 <Button
                   variant="ghost"
                   disabled={busy || !note.trim()}
@@ -386,7 +390,8 @@ export function ReviewSection({ sectionId }: { sectionId: string }) {
                   Comment
                 </Button>
               </div>
-              {(!checklistDone || !testsOk) && <p className="text-xs text-slate-500">To approve, run the item tests and tick every checklist item.</p>}
+              {!role.canApprove && <p className="text-xs text-slate-500">You can comment and set up the editable parts. An approver or admin approves or asks for changes.</p>}
+              {role.canApprove && (!checklistDone || !testsOk) && <p className="text-xs text-slate-500">To approve, run the item tests and tick every checklist item.</p>}
             </Card>
           </aside>
         </div>

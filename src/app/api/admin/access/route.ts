@@ -7,7 +7,17 @@ import { hashCode, isEmail, newCode, NO_SERVICE_KEY, serviceClient } from "@/lib
  * Admin page: access requests and members. Admins only. Uses the service role key because
  * creating accounts and setup codes can't be done with a signed-in user's rights.
  */
-type Body = { action: "approve" | "decline" | "add" | "reset" | "remove" | "role"; id?: number; email?: string; role?: string };
+type Body = {
+  action: "approve" | "decline" | "add" | "reset" | "remove" | "role" | "approver" | "ws_create" | "ws_rename" | "ws_delete" | "ws_add" | "ws_remove";
+  id?: number;
+  email?: string;
+  role?: string;
+  canApprove?: boolean;
+  workspaceId?: string;
+  name?: string;
+};
+
+const ROLES = ["admin", "designer", "developer", "user"] as const;
 
 const fail = (error: string, status = 400) => Response.json({ error }, { status });
 
@@ -23,16 +33,26 @@ export async function GET(request: Request) {
   const a = await admin(request);
   if ("denied" in a) return a.denied;
   const sg = a.db.schema("section_gen");
-  const [requests, allowed, roles, codes, settings] = await Promise.all([
+  const [requests, allowed, roles, codes, settings, workspaces, members] = await Promise.all([
     sg.from("access_requests").select("*").order("created_at", { ascending: false }).limit(100),
     sg.from("allowed_emails").select("pattern, created_at").order("pattern"),
-    sg.from("user_roles").select("email, role"),
+    sg.from("user_roles").select("email, role, can_approve"),
     sg.from("setup_codes").select("email, expires_at, attempts"),
     sg.from("app_settings").select("allowed_domains, code_valid_days").single(),
+    sg.from("workspaces").select("id, name").order("name"),
+    sg.from("workspace_members").select("workspace_id, email"),
   ]);
-  const err = requests.error ?? allowed.error ?? roles.error ?? codes.error;
-  if (err) return fail(`Couldn't load access data: ${err.message}. Is the Imagio schema migration applied?`, 500);
-  return Response.json({ requests: requests.data, allowed: allowed.data, roles: roles.data, codes: codes.data, settings: settings.data });
+  const err = requests.error ?? allowed.error ?? roles.error ?? codes.error ?? workspaces.error ?? members.error;
+  if (err) return fail(`Couldn't load access data: ${err.message}. Are the Imagio migrations applied (including 20261216000000_team_roles_workspaces.sql)?`, 500);
+  return Response.json({
+    requests: requests.data,
+    allowed: allowed.data,
+    roles: roles.data,
+    codes: codes.data,
+    settings: settings.data,
+    workspaces: workspaces.data,
+    members: members.data,
+  });
 }
 
 /** Creates the account if needed (unusable random password until the code is used). */
@@ -113,14 +133,56 @@ export async function POST(request: Request) {
         sg.from("allowed_emails").delete().eq("pattern", email),
         sg.from("user_roles").delete().eq("email", email),
         sg.from("setup_codes").delete().eq("email", email),
+        sg.from("workspace_members").delete().eq("email", email),
       ]);
       const err = results.find((r) => r.error)?.error;
       return err ? fail(err.message, 500) : Response.json({ ok: true });
     }
     case "role": {
-      if (!email || (body.role !== "admin" && body.role !== "user")) return fail("Pick admin or user.");
-      if (email === me && body.role !== "admin") return fail("You can't remove your own admin role.");
-      const { error } = await sg.from("user_roles").upsert({ email, role: body.role, updated_at: new Date().toISOString() }, { onConflict: "email" });
+      const role = ROLES.find((r) => r === body.role);
+      if (!email || !role) return fail("Pick Admin, Web Designer, Web Developer or User.");
+      if (email === me && role !== "admin") return fail("You can't remove your own admin role.");
+      // Approving is for designers and developers; switching to User or Admin clears the switch.
+      const patch = { email, role, updated_at: new Date().toISOString(), ...(role === "designer" || role === "developer" ? {} : { can_approve: false }) };
+      const { error } = await sg.from("user_roles").upsert(patch, { onConflict: "email" });
+      if (!error && role === "user") await sg.from("workspace_members").delete().eq("email", email);
+      return error ? fail(error.message, 500) : Response.json({ ok: true });
+    }
+    case "approver": {
+      if (!email || typeof body.canApprove !== "boolean") return fail("Missing email.");
+      const { data: r } = await sg.from("user_roles").select("role").eq("email", email).maybeSingle();
+      if (body.canApprove && r?.role !== "designer" && r?.role !== "developer") return fail("Only web designers and web developers get the Can approve switch. Admins can always approve.");
+      const { error } = await sg.from("user_roles").update({ can_approve: body.canApprove, updated_at: new Date().toISOString() }).eq("email", email);
+      return error ? fail(error.message, 500) : Response.json({ ok: true });
+    }
+    case "ws_create":
+    case "ws_rename": {
+      const name = (body.name ?? "").trim().replace(/\s+/g, " ");
+      if (!name || name.length > 60) return fail("Give the workspace a name of up to 60 characters.");
+      const { error } =
+        body.action === "ws_create"
+          ? await sg.from("workspaces").insert({ id: `ws_${randomBytes(6).toString("hex")}`, name, created_by: me })
+          : await sg.from("workspaces").update({ name }).eq("id", body.workspaceId ?? "");
+      if (error?.code === "23505") return fail("A workspace with that name already exists.", 409);
+      return error ? fail(error.message, 500) : Response.json({ ok: true });
+    }
+    case "ws_delete": {
+      if (!body.workspaceId) return fail("Missing workspace.");
+      const { count } = await sg.from("projects").select("id", { count: "exact", head: true }).eq("workspace_id", body.workspaceId);
+      if (count) return fail(`This workspace still has ${count} project${count === 1 ? "" : "s"}. Move them to another workspace first.`, 409);
+      const { error } = await sg.from("workspaces").delete().eq("id", body.workspaceId);
+      return error ? fail(error.message, 500) : Response.json({ ok: true });
+    }
+    case "ws_add":
+    case "ws_remove": {
+      if (!email || !body.workspaceId) return fail("Pick a person and a workspace.");
+      if (body.action === "ws_remove") {
+        const { error } = await sg.from("workspace_members").delete().eq("workspace_id", body.workspaceId).eq("email", email);
+        return error ? fail(error.message, 500) : Response.json({ ok: true });
+      }
+      const { data: r } = await sg.from("user_roles").select("role").eq("email", email).maybeSingle();
+      if (!r || r.role === "user") return fail("Only admins, web designers and web developers can join a workspace. Users work from templates.");
+      const { error } = await sg.from("workspace_members").upsert({ workspace_id: body.workspaceId, email }, { onConflict: "workspace_id,email", ignoreDuplicates: true });
       return error ? fail(error.message, 500) : Response.json({ ok: true });
     }
     default:

@@ -121,15 +121,17 @@ function HeroArt() {
 
 export function Home() {
   const router = useRouter();
-  const { isAdmin, email } = useRole();
+  const { isMaker, isAdmin, email, userId, workspaces } = useRole();
   useEffect(() => {
     // Users work from the template gallery; projects and Claude are for admins.
-    if (!isAdmin) router.replace("/templates");
-  }, [isAdmin, router]);
+    if (!isMaker) router.replace("/templates");
+  }, [isMaker, router]);
   const [projects, setProjects] = useState<Project[] | null>(null);
   const [sections, setSections] = useState<Section[]>([]);
   const [creating, setCreating] = useState(false);
-  const [draft, setDraft] = useState({ name: "", businessType: "", businessDescription: "" });
+  const [draft, setDraft] = useState({ name: "", businessType: "", businessDescription: "", workspaceId: "" });
+  /** "all", a workspace id, "personal" or "shared". */
+  const [space, setSpace] = useState("all");
   const [error, setError] = useState("");
   const [brief, setBrief] = useState("");
   const [target, setTarget] = useState("");
@@ -138,7 +140,7 @@ export function Home() {
   const [now, setNow] = useState<number | null>(null);
 
   useEffect(() => {
-    if (!isAdmin) return;
+    if (!isMaker) return;
     let live = true;
     Promise.all([store.listProjects(), store.listSections()])
       .then(([p, s]) => {
@@ -151,13 +153,31 @@ export function Home() {
     return () => {
       live = false;
     };
-  }, [isAdmin]);
+  }, [isMaker]);
 
-  if (!isAdmin) return null;
+  if (!isMaker) return null;
 
-  const real = (projects ?? []).filter((p) => p.kind === "project");
-  const blank = (projects ?? []).find((p) => p.kind === "blank");
-  const quick = blank ? sections.filter((s) => s.projectId === blank.id) : [];
+  const myWs = new Set(workspaces.map((w) => w.id));
+  const wsName = new Map(workspaces.map((w) => [w.id, w.name]));
+  /** Which Home tab a project sits under. Without sign-in (local mode) everything is Personal. */
+  const spaceOf = (p: Project) => (p.workspaceId && myWs.has(p.workspaceId) ? p.workspaceId : !p.ownerId || p.ownerId === userId ? "personal" : "shared");
+  const inSpace = (p: Project) => space === "all" || spaceOf(p) === space;
+  const all = projects ?? [];
+  const spaceCount = (id: string) => all.filter((p) => p.kind === "project" && (id === "all" || spaceOf(p) === id)).length;
+  const hasShared = all.some((p) => spaceOf(p) === "shared");
+  const spaces = [
+    { id: "all", label: "All" },
+    ...workspaces.map((w) => ({ id: w.id, label: w.name })),
+    { id: "personal", label: "Personal" },
+    ...(hasShared ? [{ id: "shared", label: isAdmin ? "Other people's" : "Shared with me" }] : []),
+  ];
+  /** Where new projects and quick sections go from the current tab. */
+  const newWs = myWs.has(space) ? space : space === "personal" ? null : (workspaces[0]?.id ?? null);
+  const placeLabel = (p: Project) =>
+    p.workspaceId && wsName.has(p.workspaceId) ? wsName.get(p.workspaceId)! : spaceOf(p) === "shared" ? (p.access === "view" ? "Shared · view only" : "Shared with you") : "Personal";
+  const real = all.filter((p) => p.kind === "project" && inSpace(p));
+  const blanks = new Set(all.filter((p) => p.kind === "blank" && inSpace(p)).map((p) => p.id));
+  const quick = sections.filter((s) => blanks.has(s.projectId));
   const count = (id: string) => sections.filter((s) => s.projectId === id).length;
   const projectOf = (s: Section) => projects?.find((p) => p.id === s.projectId);
   const chosen = real.find((p) => p.id === target) ?? (target === "quick" ? undefined : real[0]);
@@ -170,14 +190,15 @@ export function Home() {
   const name = email ? email.split("@")[0].replace(/[._-]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()) : "";
 
   const createProject = async () => {
-    const p = { ...newProject(draft.name.trim() || "Untitled project"), businessType: draft.businessType, businessDescription: draft.businessDescription };
+    const ws = draft.workspaceId === "personal" ? null : draft.workspaceId || newWs;
+    const p = { ...newProject(draft.name.trim() || "Untitled project", "project", ws), businessType: draft.businessType, businessDescription: draft.businessDescription };
     await store.saveProject(p);
     router.push(`/p/${p.id}/settings?new=1`);
   };
 
   const createBlank = async () => {
     try {
-      const p = await blankProject();
+      const p = await blankProject(newWs);
       const s = newSection(p, "Quick section");
       await store.saveSection(s);
       router.push(`/s/${s.id}`);
@@ -192,7 +213,7 @@ export function Home() {
     if (!text || starting) return;
     setStarting(true);
     try {
-      const p = chosen ?? (await blankProject());
+      const p = chosen ?? (await blankProject(newWs));
       const s = newSection(p, p.kind === "blank" ? "Quick section" : "Untitled section");
       await store.saveSection(s);
       try {
@@ -371,6 +392,18 @@ export function Home() {
             <Field label="Project name">
               <Input autoFocus value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} placeholder="e.g. Acme website relaunch" />
             </Field>
+            {workspaces.length > 0 && (
+              <Field label="Workspace" help="Everyone in the workspace can open and edit it. Personal projects are only for you until you share them.">
+                <Select value={draft.workspaceId || (newWs ?? "personal")} onChange={(e) => setDraft({ ...draft, workspaceId: e.target.value })}>
+                  {workspaces.map((w) => (
+                    <option key={w.id} value={w.id}>
+                      {w.name}
+                    </option>
+                  ))}
+                  <option value="personal">Personal (only me)</option>
+                </Select>
+              </Field>
+            )}
             <Field label="Business or product type">
               <Select value={draft.businessType} onChange={(e) => setDraft({ ...draft, businessType: e.target.value })}>
                 <option value="">Choose…</option>
@@ -404,6 +437,21 @@ export function Home() {
               <Button onClick={() => setCreating(true)}>New project</Button>
             </div>
           </div>
+          {spaces.length > 2 && (
+            <nav aria-label="Workspaces" className="flex flex-wrap gap-1 rounded-full border border-slate-200 bg-white p-1 sm:w-fit">
+              {spaces.map((w) => (
+                <button
+                  key={w.id}
+                  type="button"
+                  aria-pressed={space === w.id}
+                  onClick={() => setSpace(w.id)}
+                  className={cx("rounded-full px-3.5 py-1.5 text-sm font-medium", space === w.id ? "bg-[var(--f-ink)] text-[var(--f-on-ink)]" : "text-slate-600 hover:bg-slate-100")}
+                >
+                  {w.label} <span className="ml-0.5 text-xs opacity-70">{spaceCount(w.id)}</span>
+                </button>
+              ))}
+            </nav>
+          )}
           {projects === null ? (
             <p className="flex items-center gap-2 text-sm text-slate-500">
               <Waveform className="h-5 w-16" /> Loading projects…
@@ -429,6 +477,7 @@ export function Home() {
                         </span>
                       </div>
                       <p className="mb-4 mt-0.5 text-[13px] text-slate-500">
+                        {userId ? `${placeLabel(p)} · ` : ""}
                         {p.businessType || "No business type yet"} · {timeAgo(p.updatedAt)}
                       </p>
                       {own.length ? (

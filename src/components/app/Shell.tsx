@@ -30,12 +30,12 @@ export function Shell({
   wide?: boolean;
   hero?: boolean;
 }) {
-  const { isAdmin } = useRole();
+  const { isAdmin, isMaker } = useRole();
   const path = usePathname() ?? "/";
   // The small-screen menu remembers the page it was opened on, so it closes when you navigate.
   const [menuFor, setMenuFor] = useState<string | null>(null);
   const menuOpen = menuFor === path;
-  const nav = isAdmin
+  const nav = isMaker
     ? [
         { href: "/", label: "Home" },
         { href: "/templates", label: "Templates" },
@@ -43,7 +43,7 @@ export function Shell({
         { href: "/brand", label: "Brand library" },
         { href: "/images", label: "Image studio" },
         { href: "/pdf", label: "PDF to HTML" },
-        { href: "/admin", label: "Admin" },
+        ...(isAdmin ? [{ href: "/admin", label: "Admin" }] : []),
       ]
     : [
         // "My sections" is a tab on the Templates page, so it isn't repeated here.
@@ -80,7 +80,7 @@ export function Shell({
       <header className={cx("sticky top-0 z-30", hero ? "f-hero" : "border-b border-slate-200 bg-[color-mix(in_srgb,var(--t-white)_88%,transparent)] backdrop-blur")}>
         <div className={cx("relative mx-auto flex h-16 items-center gap-4 px-4 sm:px-6", !wide && "max-w-[1360px]")}>
           <Link
-            href={isAdmin ? "/" : "/templates"}
+            href={isMaker ? "/" : "/templates"}
             aria-label="Imagio home"
             className={cx("flex shrink-0 items-center gap-2.5 text-[20px]", hero ? "text-[var(--f-hero-ink)]" : "text-slate-900")}
           >
@@ -177,17 +177,34 @@ export function timeAgo(ts: number): string {
   return new Date(ts).toLocaleDateString();
 }
 
-/** Pages only admins use (projects, Claude workspace, review). Users are sent to the templates. */
+/** Pages for admins, web designers and web developers (projects, AI workspace, review). Users are sent to the templates. */
+export function MakerOnly({ children }: { children: ReactNode }) {
+  const { isMaker } = useRole();
+  if (isMaker) return <>{children}</>;
+  return (
+    <Shell>
+      <div className="max-w-lg space-y-3 rounded-2xl border border-slate-200 bg-white p-6">
+        <h1 className="text-lg font-semibold text-slate-900">This page is for the design team</h1>
+        <p className="text-sm text-slate-600">Pick an approved template to start a section with your own content.</p>
+        <Link href="/templates" className="inline-block rounded-lg bg-[var(--f-ink)] px-3.5 py-2 text-sm font-semibold text-[var(--f-on-ink)] hover:opacity-90">
+          Browse templates
+        </Link>
+      </div>
+    </Shell>
+  );
+}
+
+/** Admin controls only (the Admin page). */
 export function AdminOnly({ children }: { children: ReactNode }) {
-  const { isAdmin } = useRole();
+  const { isAdmin, isMaker } = useRole();
   if (isAdmin) return <>{children}</>;
   return (
     <Shell>
       <div className="max-w-lg space-y-3 rounded-2xl border border-slate-200 bg-white p-6">
         <h1 className="text-lg font-semibold text-slate-900">This page is for admins</h1>
-        <p className="text-sm text-slate-600">Pick an approved template to start a section with your own content.</p>
-        <Link href="/templates" className="inline-block rounded-lg bg-[var(--f-ink)] px-3.5 py-2 text-sm font-semibold text-[var(--f-on-ink)] hover:opacity-90">
-          Browse templates
+        <p className="text-sm text-slate-600">{isMaker ? "Ask an admin if you need a change to members, roles, workspaces or budgets." : "Pick an approved template to start a section with your own content."}</p>
+        <Link href={isMaker ? "/" : "/templates"} className="inline-block rounded-lg bg-[var(--f-ink)] px-3.5 py-2 text-sm font-semibold text-[var(--f-on-ink)] hover:opacity-90">
+          {isMaker ? "Go home" : "Browse templates"}
         </Link>
       </div>
     </Shell>

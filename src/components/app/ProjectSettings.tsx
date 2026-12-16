@@ -8,6 +8,7 @@ import type { Project } from "@/lib/types";
 import { DesignSystemEditor } from "../DesignSystemEditor";
 import { Button, Card, Field, Input, Select, Textarea } from "../ui";
 import { Shell } from "./Shell";
+import { useRole } from "./AuthGate";
 
 const CMS = ["Any / plain HTML", "WordPress (Custom HTML block)", "Webflow (Embed)", "Shopify (Custom Liquid)", "HubSpot", "Framer (Embed)", "Squarespace (Code block)"];
 
@@ -16,6 +17,8 @@ export function ProjectSettings({ projectId }: { projectId: string }) {
   const isNew = useSearchParams().get("new") === "1";
   const [project, setProject] = useState<Project | null | undefined>(undefined);
   const [saved, setSaved] = useState(false);
+  const [error, setError] = useState("");
+  const { workspaces, userId, isAdmin } = useRole();
 
   useEffect(() => {
     let live = true;
@@ -33,16 +36,30 @@ export function ProjectSettings({ projectId }: { projectId: string }) {
     setProject({ ...project, ...p });
   };
   const save = async () => {
-    await store.saveProject(project);
-    setSaved(true);
-    if (isNew) router.push(`/p/${project.id}`);
+    setError("");
+    try {
+      await store.saveProject(project);
+      setSaved(true);
+      if (isNew) router.push(`/p/${project.id}`);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
   };
   const remove = async () => {
     if (!window.confirm(`Delete "${project.name}" and all its sections? This can't be undone.`)) return;
-    await store.deleteProject(project.id);
-    router.push("/");
+    try {
+      await store.deleteProject(project.id);
+      router.push("/");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
   };
   const isBlank = project.kind === "blank";
+  const viewOnly = project.access === "view";
+  const mine = !project.ownerId || project.ownerId === userId;
+  const inWs = !!project.workspaceId && workspaces.some((w) => w.id === project.workspaceId);
+  // Moving is for the owner, workspace members and admins, not for people it was shared with.
+  const canMove = !!userId && !viewOnly && (mine || inWs || isAdmin);
 
   return (
     <Shell
@@ -50,11 +67,17 @@ export function ProjectSettings({ projectId }: { projectId: string }) {
       actions={
         <>
           {saved && <span className="text-sm text-emerald-700">Saved</span>}
-          <Button onClick={save}>{isNew ? "Save and continue" : "Save"}</Button>
+          {!viewOnly && <Button onClick={save}>{isNew ? "Save and continue" : "Save"}</Button>}
         </>
       }
     >
       <div className="space-y-6">
+        {error && (
+          <p role="alert" className="rounded-sm border-l-2 border-red-600 bg-red-50 px-3 py-2 text-sm text-red-800">
+            {error}
+          </p>
+        )}
+        {viewOnly && <p className="rounded-md bg-amber-50 px-4 py-3 text-sm text-amber-900">You can view these settings, but not change them.</p>}
         {isNew && (
           <p className="rounded-md bg-indigo-50 px-4 py-3 text-sm text-indigo-900">
             Set up this project&apos;s design system. Every section you create here will use it. You can change it any time.
@@ -70,6 +93,19 @@ export function ProjectSettings({ projectId }: { projectId: string }) {
             <Field label="Project name">
               <Input value={project.name} onChange={(e) => patch({ name: e.target.value })} />
             </Field>
+            {canMove && (workspaces.length > 0 || project.workspaceId) && (
+              <Field label="Workspace" help="Everyone in the workspace can open and edit this project. Personal: only you (and admins).">
+                <Select value={project.workspaceId ?? "personal"} onChange={(e) => patch({ workspaceId: e.target.value === "personal" ? null : e.target.value })}>
+                  {workspaces.map((w) => (
+                    <option key={w.id} value={w.id}>
+                      {w.name}
+                    </option>
+                  ))}
+                  {project.workspaceId && !inWs && <option value={project.workspaceId}>Current workspace</option>}
+                  {(mine || isAdmin) && <option value="personal">{mine ? "Personal (only me)" : "The owner's Personal space"}</option>}
+                </Select>
+              </Field>
+            )}
             <Field label="Business or product type">
               <Select value={project.businessType} onChange={(e) => patch({ businessType: e.target.value })}>
                 <option value="">Choose…</option>
@@ -117,7 +153,7 @@ export function ProjectSettings({ projectId }: { projectId: string }) {
         </Card>
 
         <div className="flex items-center justify-between">
-          {!isBlank ? (
+          {!isBlank && !viewOnly ? (
             <Button variant="danger" onClick={remove}>
               Delete project
             </Button>
@@ -126,7 +162,7 @@ export function ProjectSettings({ projectId }: { projectId: string }) {
               Back home
             </Link>
           )}
-          <Button onClick={save}>{isNew ? "Save and continue" : "Save"}</Button>
+          {!viewOnly && <Button onClick={save}>{isNew ? "Save and continue" : "Save"}</Button>}
         </div>
       </div>
     </Shell>

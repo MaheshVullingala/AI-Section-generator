@@ -1,13 +1,13 @@
-import { AdminOnly } from "@/components/app/Shell";
+import { MakerOnly } from "@/components/app/Shell";
 import { Suspense } from "react";
 import { Workspace } from "@/components/app/Workspace";
 
 async function Content({ params }: { params: Promise<{ sectionId: string }> }) {
   const { sectionId } = await params;
   return (
-    <AdminOnly>
+    <MakerOnly>
       <Workspace sectionId={sectionId} />
-    </AdminOnly>
+    </MakerOnly>
   );
 }
 

@@ -54,7 +54,7 @@ function useDebounced<T>(value: T, ms: number): T {
 
 /** Interactive images tab of the Image studio: upload a picture, let Claude find its parts, tune effects and motion, save as a section. */
 export function InteractiveStudio() {
-  const { isAdmin } = useRole();
+  const { isMaker } = useRole();
   const router = useRouter();
   const sectionParam = useSearchParams().get("section");
   const [cfg, setCfg] = useState<InteractiveImage | null>(null);
@@ -372,10 +372,10 @@ export function InteractiveStudio() {
     setTimeout(() => setCopied(false), 1600);
   }
 
-  if (!isAdmin) {
+  if (!isMaker) {
     return (
       <Card className="grid min-h-60 place-items-center text-center">
-        <p className="max-w-md text-sm text-slate-600">Interactive images are made by admins, since they use AI credits. Ask an admin to make one, or pick an approved template.</p>
+        <p className="max-w-md text-sm text-slate-600">Interactive images are made by the design team, since they use AI credits. Ask a designer or admin to make one, or pick an approved template.</p>
       </Card>
     );
   }

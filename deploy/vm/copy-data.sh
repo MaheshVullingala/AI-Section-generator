@@ -50,18 +50,29 @@ old -c "\\copy (select provider_id, user_id, identity_data, provider, created_at
   | new -c "\\copy auth.identities (provider_id, user_id, identity_data, provider, created_at, updated_at) from stdin with csv"
 
 echo "2/2 Copying Imagio's tables..."
-# The migration seeds default roles, budget and app settings; replace them with the real ones.
-new -c "truncate section_gen.budget_settings, section_gen.role_allowances, section_gen.app_settings cascade"
+# The migrations seed default roles, budget, app settings and workspaces; replace them with the real ones.
+new -c "truncate section_gen.budget_settings, section_gen.role_allowances, section_gen.app_settings, section_gen.workspaces cascade"
 "$DOCKER" exec -i "$DB" pg_dump "$OLD_DB_URL" --data-only --schema=section_gen --no-owner --no-privileges \
   | new
 
-# Budgets follow two roles, admin and user. Fold any older role names into user.
+# Budgets follow four roles: admin, designer, developer and user. Fold any older role names into user.
 new -c "insert into section_gen.role_allowances (role, monthly_usd, description) values
           ('user', 10, 'User: fills approved templates with content and uses the code'),
-          ('admin', null, 'Admin: builds sections with AI, approves templates, sets budgets and approves extra usage')
+          ('admin', null, 'Admin: builds sections with AI, approves templates, sets budgets and approves extra usage'),
+          ('designer', 10, 'Web Designer: builds sections with AI and works on projects; no admin controls'),
+          ('developer', 10, 'Web Developer: builds sections with AI and works on projects; no admin controls')
         on conflict (role) do nothing;
-        update section_gen.user_roles set role = 'user' where role not in ('admin', 'user');
-        delete from section_gen.role_allowances where role not in ('admin', 'user');"
+        update section_gen.user_roles set role = 'user' where role not in ('admin', 'designer', 'developer', 'user');
+        delete from section_gen.role_allowances where role not in ('admin', 'designer', 'developer', 'user');"
+
+# If the cloud project didn't have workspaces yet, start with the default two and put every
+# project in Web Design, as the team-roles migration does.
+new -c "do \$\$ begin
+          if not exists (select 1 from section_gen.workspaces) then
+            insert into section_gen.workspaces (id, name, created_by) values ('ws_web_design', 'Web Design', 'setup'), ('ws_web_dev', 'Web Dev', 'setup');
+            update section_gen.projects set workspace_id = 'ws_web_design' where workspace_id is null;
+          end if;
+        end \$\$;"
 
 echo
 echo "Done. Row counts in the new database:"
