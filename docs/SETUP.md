@@ -93,14 +93,7 @@ dashboard:
      < /opt/imagio/app/supabase/migrations/20261212000000_imagio_schema.sql
    docker restart imagio-rest
    ```
-3. Copy the data from the cloud project, once. It also copies the accounts with their
-   passwords:
-   ```bash
-   cd /opt/imagio/supabase
-   OLD_DB_URL='postgresql://postgres.pgofjpabbdcmopyaidnq:<db-password>@<pooler-host>:5432/postgres' \
-     bash /opt/imagio/app/deploy/vm/copy-data.sh
-   ```
-   Get `OLD_DB_URL` from the cloud dashboard: **Connect** > **Session pooler**.
+3. Copy the existing data from the cloud project, once: see [section 9](#9-move-the-existing-data-to-the-vm).
 
 **Backup (VM):**
 `docker exec imagio-db pg_dump -U postgres -Fc postgres > /opt/imagio/backups/imagio-$(date +%F).dump`
@@ -247,3 +240,60 @@ Full VM walk-through: [deploy/vm/README.md](../deploy/vm/README.md).
 
 Change 3100 with `IMAGIO_APP_PORT` and 8100 with `API_GW_HTTP_PORT`/`KONG_HTTP_PORT` in the
 Supabase `.env` if they clash with something else.
+
+---
+
+## 9. Move the existing data to the VM
+
+One-time copy from the Supabase cloud project **imagio** into the VM's database. It copies:
+- **Sign-in accounts** of everyone on the access list or who owns data, with the same user ids
+  and passwords, so people sign in on the VM exactly as before.
+- **Every `section_gen` table**: projects, sections, templates, fills, access list, roles,
+  budgets, app settings, access requests, usage history.
+
+It only reads from the cloud project. It stops if the VM database already has projects or
+templates, so it can't overwrite anything. Uploaded images are not copied: the cloud bucket
+is empty today (checked 2026-12-16), so there is nothing to move.
+
+**Before you start:** DB setup steps 1 and 2 are done (stack running, tables created).
+
+1. **Get the cloud database password.** Cloud dashboard > Project Settings > Database >
+   **Reset database password** if you don't have it. Pick one with only letters and digits;
+   characters like `@ # / ? %` break the connection string.
+2. **Get the connection string.** Cloud dashboard > **Connect** (top bar) > **Session pooler**.
+   It looks like
+   `postgresql://postgres.pgofjpabbdcmopyaidnq:[YOUR-PASSWORD]@aws-1-ap-south-1.pooler.supabase.com:5432/postgres`.
+   Put your password in place of `[YOUR-PASSWORD]` (no brackets).
+3. **Check the VM can reach it** (outbound port 5432):
+   ```bash
+   OLD_DB_URL='postgresql://postgres.pgofjpabbdcmopyaidnq:PASSWORD@HOST:5432/postgres'
+   docker exec imagio-db psql "$OLD_DB_URL" -c "select count(*) from section_gen.sections"
+   ```
+   It should print a number (12 on 2026-12-16). A timeout means the VM's firewall blocks
+   outbound 5432: ask for it to be opened to `*.pooler.supabase.com` for the copy.
+4. **Run the copy** (same shell, so `OLD_DB_URL` is still set):
+   ```bash
+   cd /opt/imagio/supabase
+   OLD_DB_URL="$OLD_DB_URL" bash /opt/imagio/app/deploy/vm/copy-data.sh
+   ```
+   On Podman add `DOCKER=podman` in front. At the end it prints row counts: accounts, projects,
+   sections, templates, fills, usage events, access list, roles.
+5. **Refresh the API and check:**
+   ```bash
+   docker restart imagio-rest
+   ```
+   Open the VM app, sign in with your usual email and password, and check that projects,
+   sections and templates are there. Studio (`https://imagio-api.example.com`) > Table editor >
+   `section_gen` shows the rows too.
+6. **Switch over.** Tell the team to use the VM address from now on. Anything saved in the
+   cloud app after step 4 isn't copied, so avoid editing there in between. Keep the cloud project
+   for a week or two as a fallback, then pause it.
+
+**If it fails halfway:** the VM database may hold part of the data. Start clean by recreating
+the tables, then run step 4 again:
+```bash
+docker exec -i imagio-db psql -U postgres -c "drop schema section_gen cascade; delete from auth.identities; delete from auth.users;"
+docker exec -i imagio-db psql -U postgres -v ON_ERROR_STOP=1 \
+  < /opt/imagio/app/supabase/migrations/20261212000000_imagio_schema.sql
+```
+Only do this on the new VM database, never on the cloud project.
