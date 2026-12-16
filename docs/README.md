@@ -8,7 +8,8 @@ at your own breakpoints, then copy the code or download HTML for any website or 
 Approved designs become templates that the rest of the team fills with their own content.
 
 This document covers what the app does, how it is built and how its database is laid out.
-For installing it on the VM, see [`deploy/vm/README.md`](../deploy/vm/README.md).
+For setting it up (settings, database, sign-in, AI, storage, commands, ports), see
+[SETUP.md](SETUP.md). For the full VM walk-through, see [`deploy/vm/README.md`](../deploy/vm/README.md).
 
 - [Features](#features)
 - [Roles and sign-in](#roles-and-sign-in)

@@ -1,6 +1,7 @@
 # Run Imagio on the RHEL 9 VM, with its own database
 
-What the app does, how it is built and its database schema: [`docs/README.md`](../../docs/README.md).
+Settings, database, sign-in, AI calls, storage, commands and ports on one page:
+[`docs/SETUP.md`](../../docs/SETUP.md). What the app does and its schema: [`docs/README.md`](../../docs/README.md).
 
 Imagio gets its own slim Supabase stack (database, sign-in, data API, image storage and
 Studio) next to content-intake's, plus the Imagio app, all as containers. Nothing is shared
