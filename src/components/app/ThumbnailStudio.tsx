@@ -1,4 +1,5 @@
 "use client";
+import { createPortal } from "react-dom";
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { authHeaders } from "@/lib/supabase";
 import {
@@ -18,7 +19,9 @@ import {
 } from "@/lib/thumbs/grade";
 import { vidyardId } from "@/lib/thumbs/vidyard";
 import { makeZip } from "@/lib/thumbs/zip";
-import { Button, Card, Chip, Input, Select, Spinner, cx } from "../ui";
+import { fileStem, uniqueNames } from "@/lib/fileName";
+import { Button, Chip, Input, Select, Spinner, cx } from "../ui";
+import { FileNameFields, useNaming } from "./FileNameFields";
 
 interface Item {
   id: string;
@@ -90,6 +93,10 @@ export function ThumbnailStudio() {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [dragOver, setDragOver] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const [framePick, setFramePick] = useState(false);
+  const [zoomSize, setZoomSize] = useState<Size | null>(null);
+  const { naming, setNaming, products, remember } = useNaming();
   const fileRef = useRef<HTMLInputElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
 
@@ -148,6 +155,7 @@ export function ThumbnailStudio() {
     if (added.length) {
       setItems((l) => [...l, ...added]);
       setActiveId(added[0].id);
+      setAdding(false);
     }
   };
 
@@ -188,6 +196,7 @@ export function ThumbnailStudio() {
       stats: sourceStats(c, c.width, c.height),
       name: it.name.replace(/(@\d+m\d+s)?(\.[a-z0-9]+)?$/i, `@${stamp}$2`),
     }));
+    setFramePick(false);
   };
 
   const stepFrame = (dir: number) => {
@@ -210,6 +219,9 @@ export function ThumbnailStudio() {
   const crop = active?.crops[curRatio] ?? DEFAULT_CROP;
   const setCrop = (c: Partial<Crop>) => active && patch(active.id, (it) => ({ crops: { ...it.crops, [curRatio]: { ...(it.crops[curRatio] ?? DEFAULT_CROP), ...c } } }));
 
+  /** product-type-size.ext, or the image's own name when no product or type is set. */
+  const fileName = (it: Item, s: Size) => `${fileStem(naming, [sizeKey(s)], baseName(it.name))}.${EXT[format]}`;
+
   const exportItems = async (list: Item[]) => {
     const ready = list.filter((it) => it.source && it.stats);
     if (!ready.length || !onSizes.length) return;
@@ -220,11 +232,14 @@ export function ThumbnailStudio() {
       for (const it of ready) {
         for (const s of onSizes) {
           const c = renderThumb(it.source!, it.w, it.h, s, it.crops[ratioKey(s)] ?? DEFAULT_CROP, it.grade, it.stats!);
-          files.push({ name: `${baseName(it.name)}-${sizeKey(s)}.${EXT[format]}`, blob: await toBlob(c, format, quality / 100) });
+          files.push({ name: fileName(it, s), blob: await toBlob(c, format, quality / 100) });
         }
       }
+      const names = uniqueNames(files.map((f) => f.name));
+      files.forEach((f, i) => (f.name = names[i]));
       if (files.length === 1) download(files[0].blob, files[0].name);
-      else download(await makeZip(files), ready.length === 1 ? `${baseName(ready[0].name)}-thumbnails.zip` : "thumbnails.zip");
+      else download(await makeZip(files), `${fileStem(naming, [], ready.length === 1 ? baseName(ready[0].name) : "thumbnails")}.zip`);
+      remember();
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -244,292 +259,351 @@ export function ThumbnailStudio() {
     setCustomH("");
   };
 
-  return (
-    <div>
-        <p className="mb-6 text-slate-600">
-          Bring in a Vidyard thumbnail, a frame from a video or any image. Crop it, clean it up and colour grade it, then download it at your thumbnail sizes for AEM.
-        </p>
+  const addPanel = (
+    <div className="space-y-3">
+      <div className="space-y-2">
+        <h2 className="text-sm font-semibold text-slate-900">From Vidyard</h2>
+        <div className="flex gap-2">
+          <Input
+            value={vidyard}
+            onChange={(e) => setVidyard(e.target.value)}
+            onKeyDown={(e) => e.key === "Enter" && fetchVidyard()}
+            placeholder="Share link or video ID"
+            aria-label="Vidyard link or video ID"
+          />
+          <Button onClick={fetchVidyard} disabled={!vidyard.trim() || busy === "vidyard"} className="shrink-0">
+            {busy === "vidyard" ? <Spinner /> : null} Get
+          </Button>
+        </div>
+        <p className="text-xs text-slate-500">Brings in the thumbnail the video uses now. For another moment, upload the video&apos;s MP4 and pick a frame.</p>
+      </div>
+      <div className="flex flex-col items-center gap-2 rounded-xl border-2 border-dashed border-slate-300 p-4 text-center text-sm">
+        <span className="font-semibold text-slate-900">Drop images or videos anywhere here</span>
+        <span className="text-xs text-slate-500">JPG, PNG, WebP or MP4. Nothing is uploaded: it all stays in your browser.</span>
+        <Button variant="secondary" onClick={() => fileRef.current?.click()}>
+          Choose files
+        </Button>
+      </div>
+    </div>
+  );
+  const showVideo = active?.kind === "video" && (!active.source || framePick);
+  const firstSize = onSizes[0];
+  const example = active && firstSize ? fileName(active, firstSize) + (onSizes.length > 1 ? `, +${onSizes.length - 1} more` : "") : `${fileStem(naming, ["850x500"], "image")}.${EXT[format]}`;
+  const compareProps = {
+    onPointerDown: () => setCompare(true),
+    onPointerUp: () => setCompare(false),
+    onPointerLeave: () => setCompare(false),
+    onKeyDown: (e: React.KeyboardEvent) => e.key === " " && setCompare(true),
+    onKeyUp: () => setCompare(false),
+    "aria-pressed": compare,
+  };
 
+  return (
+    <div
+      className={cx("relative flex min-h-0 flex-1 flex-col lg:grid lg:grid-cols-[88px_minmax(0,1fr)_344px]", dragOver && "outline-2 -outline-offset-4 outline-dashed outline-indigo-500")}
+      onDragOver={(e) => {
+        e.preventDefault();
+        setDragOver(true);
+      }}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node)) setDragOver(false);
+      }}
+      onDrop={(e) => {
+        e.preventDefault();
+        setDragOver(false);
+        addFiles(e.dataTransfer.files);
+      }}
+    >
+      <input
+        ref={fileRef}
+        type="file"
+        accept="image/*,video/*"
+        multiple
+        hidden
+        onChange={(e) => {
+          if (e.target.files) addFiles(e.target.files);
+          e.target.value = "";
+        }}
+      />
+
+      {/* Images */}
+      <aside aria-label="Images" className={cx("relative flex gap-2 overflow-x-auto border-b border-slate-200 bg-white p-3 lg:flex-col lg:items-center lg:overflow-y-auto lg:overflow-x-visible lg:border-b-0 lg:border-r", !items.length && "max-lg:hidden")}>
+        {items.map((it) => (
+          <div key={it.id} className="group relative shrink-0">
+            <button
+              onClick={() => {
+                setActiveId(it.id);
+                setFramePick(false);
+              }}
+              aria-current={it.id === activeId}
+              title={`${it.name}${it.source ? ` · ${it.w}×${it.h}` : " · pick a frame"}`}
+              aria-label={it.name}
+              className={cx("block overflow-hidden rounded-lg border-2 transition", it.id === activeId ? "border-[var(--f-hot)]" : "border-transparent hover:border-slate-300")}
+            >
+              <SourceThumb item={it} />
+            </button>
+            <button
+              onClick={() => remove(it.id)}
+              aria-label={`Remove ${it.name}`}
+              className="absolute -right-1.5 -top-1.5 hidden h-5 w-5 place-items-center rounded-full bg-slate-900 text-xs leading-none text-white group-hover:grid group-focus-within:grid"
+            >
+              ×
+            </button>
+          </div>
+        ))}
+        {items.length > 0 && (
+          <button
+            onClick={() => setAdding((a) => !a)}
+            aria-expanded={adding}
+            aria-label="Add an image, video or Vidyard link"
+            title="Add an image, video or Vidyard link"
+            className="grid h-14 w-14 shrink-0 place-items-center rounded-lg border-2 border-dashed border-slate-300 text-2xl text-slate-700 hover:border-slate-400"
+          >
+            +
+          </button>
+        )}
+      </aside>
+      {adding && items.length > 0 && (
+        <div className="absolute left-3 top-20 z-20 w-[340px] max-w-[calc(100%-1.5rem)] rounded-2xl border border-slate-200 bg-white p-4 shadow-[var(--f-shadow-lg)] lg:left-[96px] lg:top-3">
+          <div className="mb-2 flex justify-end">
+            <button className="text-sm font-semibold text-slate-600 hover:text-slate-900" onClick={() => setAdding(false)}>
+              Close
+            </button>
+          </div>
+          {addPanel}
+        </div>
+      )}
+
+      {/* Stage */}
+      <main className="flex min-h-0 min-w-0 flex-col gap-3 p-4">
         {error && (
-          <div role="alert" className="mb-4 flex items-start justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+          <div role="alert" className="flex items-start justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-sm text-red-700">
             {error}
             <button className="font-semibold" onClick={() => setError(null)}>
               Dismiss
             </button>
           </div>
         )}
-
-        <div className="grid gap-6 lg:grid-cols-[260px_minmax(0,1fr)_320px]">
-          {/* Sources */}
-          <div className="space-y-4">
-            <Card className="space-y-3">
-              <h2 className="text-sm font-semibold text-slate-900">From Vidyard</h2>
-              <Input
-                value={vidyard}
-                onChange={(e) => setVidyard(e.target.value)}
-                onKeyDown={(e) => e.key === "Enter" && fetchVidyard()}
-                placeholder="Share link or video ID"
-                aria-label="Vidyard link or video ID"
-              />
-              <Button className="w-full" onClick={fetchVidyard} disabled={!vidyard.trim() || busy === "vidyard"}>
-                {busy === "vidyard" ? <Spinner /> : null} Get thumbnail
-              </Button>
-              <p className="text-xs text-slate-500">This brings in the thumbnail the video uses now. For another moment, upload the video&apos;s MP4 below and pick a frame.</p>
-            </Card>
-
-            <div
-              onDragOver={(e) => {
-                e.preventDefault();
-                setDragOver(true);
-              }}
-              onDragLeave={() => setDragOver(false)}
-              onDrop={(e) => {
-                e.preventDefault();
-                setDragOver(false);
-                addFiles(e.dataTransfer.files);
-              }}
-              className={cx(
-                "flex flex-col items-center gap-2 rounded-2xl border-2 border-dashed p-5 text-center text-sm transition",
-                dragOver ? "border-indigo-500 bg-indigo-50" : "border-slate-300 bg-white",
-              )}
-            >
-              <span className="font-semibold text-slate-900">Drop images or videos</span>
-              <span className="text-xs text-slate-500">JPG, PNG, WebP or MP4. Nothing is uploaded: it all stays in your browser.</span>
-              <Button variant="secondary" onClick={() => fileRef.current?.click()}>
-                Choose files
-              </Button>
-              <input
-                ref={fileRef}
-                type="file"
-                accept="image/*,video/*"
-                multiple
-                hidden
-                onChange={(e) => {
-                  if (e.target.files) addFiles(e.target.files);
-                  e.target.value = "";
-                }}
-              />
+        {!active ? (
+          <div className="grid flex-1 place-items-center rounded-2xl border border-slate-200 bg-white p-6">
+            <div className="w-full max-w-md space-y-4">
+              <div className="text-center">
+                <p className="font-display text-lg font-bold text-slate-900">Start with an image</p>
+                <p className="text-sm text-slate-600">Bring in a Vidyard thumbnail, a frame from a video or any image. Crop it, clean it up and colour grade it, then download it at your thumbnail sizes for AEM.</p>
+              </div>
+              {addPanel}
             </div>
-
-            {items.length > 0 && (
-              <ul className="space-y-2" aria-label="Images">
-                {items.map((it) => (
-                  <li key={it.id}>
-                    <div
-                      className={cx(
-                        "flex items-center gap-3 rounded-xl border p-2 transition",
-                        it.id === activeId ? "border-indigo-500 bg-indigo-50" : "border-slate-200 bg-white hover:border-slate-300",
-                      )}
-                    >
-                      <button className="flex min-w-0 flex-1 items-center gap-3 text-left" onClick={() => setActiveId(it.id)} aria-current={it.id === activeId}>
-                        <SourceThumb item={it} />
-                        <span className="min-w-0">
-                          <span className="block truncate text-sm font-medium text-slate-900">{it.name}</span>
-                          <span className="block text-xs text-slate-500">{it.source ? `${it.w}×${it.h}` : "Pick a frame"}</span>
-                        </span>
-                      </button>
-                      <button className="rounded px-1.5 text-lg leading-none text-slate-400 hover:text-red-600" onClick={() => remove(it.id)} aria-label={`Remove ${it.name}`}>
-                        ×
-                      </button>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            )}
           </div>
-
-          {/* Work area */}
-          <div className="min-w-0 space-y-4">
-            {!active ? (
-              <Card className="flex min-h-[420px] flex-col items-center justify-center gap-2 text-center">
-                <p className="font-display text-lg font-bold text-slate-900">No image yet</p>
-                <p className="max-w-sm text-sm text-slate-600">Paste a Vidyard link or drop an image or video on the left to start.</p>
-              </Card>
-            ) : (
-              <>
-                {active.kind === "video" && (
-                  <Card className="space-y-3">
-                    <h2 className="text-sm font-semibold text-slate-900">Pick a frame</h2>
-                    <video ref={videoRef} src={active.url} controls preload="auto" className="w-full rounded-lg bg-black" />
-                    <div className="flex flex-wrap items-center gap-2">
-                      <Button onClick={grabFrame}>Use this frame</Button>
-                      <Button variant="secondary" onClick={() => stepFrame(-1)} aria-label="Back one frame">
-                        ‹ Frame
-                      </Button>
-                      <Button variant="secondary" onClick={() => stepFrame(1)} aria-label="Forward one frame">
-                        Frame ›
-                      </Button>
-                      <span className="text-xs text-slate-500">Pause on the moment you want, then fine-tune a frame at a time.</span>
-                    </div>
-                  </Card>
-                )}
-                {active.source && (
-                  <Card className="space-y-3">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <h2 className="text-sm font-semibold text-slate-900">Crop</h2>
-                      {ratios.length > 1 && (
-                        <div className="flex flex-wrap gap-1.5">
-                          {ratios.map(([k, s]) => (
-                            <Chip key={k} active={k === curRatio} onClick={() => setRatio(k)}>
-                              {onSizes
-                                .filter((o) => ratioKey(o) === k)
-                                .map(sizeKey)
-                                .join(", ")
-                                .replace(/x/g, "×") || sizeKey(s)}
-                            </Chip>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                    {ratios.length ? (
-                      <CropEditor item={active} ratio={Number(curRatio)} crop={crop} onChange={setCrop} />
-                    ) : (
-                      <p className="text-sm text-slate-600">Turn on at least one size on the right.</p>
-                    )}
-                    <label className="flex items-center gap-3 text-sm text-slate-700">
-                      Zoom
-                      <input
-                        type="range"
-                        min={100}
-                        max={400}
-                        value={Math.round(crop.zoom * 100)}
-                        onChange={(e) => setCrop({ zoom: Number(e.target.value) / 100 })}
-                        className="flex-1 accent-[var(--f-ink)]"
-                      />
-                      <span className="w-12 text-right tabular-nums text-slate-500">{Math.round(crop.zoom * 100)}%</span>
-                    </label>
-                  </Card>
-                )}
-                {active.source && onSizes.length > 0 && (
-                  <Card className="space-y-4">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <h2 className="text-sm font-semibold text-slate-900">Result at actual size</h2>
-                      <Button
-                        variant="secondary"
-                        onPointerDown={() => setCompare(true)}
-                        onPointerUp={() => setCompare(false)}
-                        onPointerLeave={() => setCompare(false)}
-                        onKeyDown={(e) => e.key === " " && setCompare(true)}
-                        onKeyUp={() => setCompare(false)}
-                        aria-pressed={compare}
-                      >
-                        Hold to see original
-                      </Button>
-                    </div>
-                    {onSizes.map((s) => (
-                      <Output key={sizeKey(s)} item={active} size={s} graded={!compare} />
-                    ))}
-                  </Card>
-                )}
-              </>
-            )}
-          </div>
-
-          {/* Settings */}
-          <div className="space-y-4">
-            <Card className="space-y-3">
-              <h2 className="text-sm font-semibold text-slate-900">Sizes</h2>
-              <ul className="space-y-1.5">
-                {sizes.map((s, i) => (
-                  <li key={sizeKey(s)} className="flex items-center gap-2 text-sm text-slate-800">
-                    <label className="flex flex-1 items-center gap-2">
-                      <input type="checkbox" checked={s.on} onChange={() => saveSizes(sizes.map((o, j) => (j === i ? { ...o, on: !o.on } : o)))} className="accent-[var(--f-ink)]" />
-                      {s.w} × {s.h}
-                    </label>
-                    {!s.builtIn && (
-                      <button className="text-xs text-slate-400 hover:text-red-600" onClick={() => saveSizes(sizes.filter((_, j) => j !== i))} aria-label={`Remove ${s.w} by ${s.h}`}>
-                        Remove
-                      </button>
-                    )}
-                  </li>
-                ))}
-              </ul>
-              <div className="flex items-center gap-1.5">
-                <Input value={customW} onChange={(e) => setCustomW(e.target.value)} placeholder="Width" inputMode="numeric" aria-label="Custom width" />
-                <span className="text-slate-400">×</span>
-                <Input value={customH} onChange={(e) => setCustomH(e.target.value)} placeholder="Height" inputMode="numeric" aria-label="Custom height" onKeyDown={(e) => e.key === "Enter" && addSize()} />
-                <Button variant="secondary" onClick={addSize} disabled={!customW || !customH}>
-                  Add
-                </Button>
-              </div>
-            </Card>
-
-            <Card className="space-y-3">
-              <div className="flex items-center justify-between">
-                <h2 className="text-sm font-semibold text-slate-900">Look</h2>
-                {items.length > 1 && active && (
-                  <button className="text-xs font-semibold text-indigo-600 hover:underline" onClick={applyToAll}>
-                    Use on all images
-                  </button>
-                )}
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                {PRESETS.map((p) => (
-                  <Chip key={p.id} active={active?.preset === p.id} onClick={() => setGrade(p.grade, p.id)}>
-                    {p.label}
-                  </Chip>
-                ))}
-              </div>
-              <label className="flex items-center gap-2 text-sm text-slate-800">
-                <input type="checkbox" checked={!!active?.grade.auto} disabled={!active} onChange={(e) => setGrade({ auto: e.target.checked })} className="accent-[var(--f-ink)]" />
-                Auto levels and colour balance
-              </label>
-              <div className="space-y-2.5">
-                {SLIDERS.map((s) => {
-                  const v = active?.grade[s.key] ?? 0;
-                  return (
-                    <label key={s.key} className="block text-xs text-slate-700" onDoubleClick={() => setGrade({ [s.key]: 0 })}>
-                      <span className="flex justify-between">
-                        {s.label}
-                        <span className="tabular-nums text-slate-500">{v > 0 && s.min < 0 ? `+${v}` : v}</span>
-                      </span>
-                      <input
-                        type="range"
-                        min={s.min}
-                        max={100}
-                        value={v}
-                        disabled={!active}
-                        onChange={(e) => setGrade({ [s.key]: Number(e.target.value) })}
-                        className="w-full accent-[var(--f-ink)]"
-                      />
-                    </label>
-                  );
-                })}
-              </div>
-              <p className="text-xs text-slate-500">Double-click a slider to reset it.</p>
-            </Card>
-
-            <Card className="space-y-3">
-              <h2 className="text-sm font-semibold text-slate-900">Download</h2>
-              <div className="flex gap-2">
-                <Select value={format} onChange={(e) => setFormat(e.target.value as Format)} aria-label="Format">
-                  <option value="jpeg">JPG</option>
-                  <option value="webp">WebP</option>
-                  <option value="png">PNG</option>
-                </Select>
-                {format !== "png" && (
-                  <Select value={quality} onChange={(e) => setQuality(Number(e.target.value))} aria-label="Quality">
-                    {[100, 95, 90, 85, 80, 70].map((q) => (
-                      <option key={q} value={q}>
-                        Quality {q}
-                      </option>
-                    ))}
-                  </Select>
-                )}
-              </div>
-              <Button className="w-full" onClick={() => active && exportItems([active])} disabled={!active?.source || !onSizes.length || busy === "export"}>
-                {busy === "export" ? <Spinner /> : null}
-                {onSizes.length > 1 ? `Download ${onSizes.length} sizes` : "Download"}
+        ) : showVideo ? (
+          <div className="flex min-h-0 flex-1 flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-4">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-sm font-semibold text-slate-900">Pick a frame</h2>
+              <span className="text-xs text-slate-500">Pause on the moment you want, then fine-tune a frame at a time.</span>
+            </div>
+            <div className="flex min-h-[240px] flex-1 items-center justify-center overflow-hidden rounded-lg bg-black">
+              <video ref={videoRef} src={active.url} controls preload="auto" className="max-h-full max-w-full" />
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button onClick={grabFrame}>Use this frame</Button>
+              <Button variant="secondary" onClick={() => stepFrame(-1)} aria-label="Back one frame">
+                ‹ Frame
               </Button>
-              {items.filter((i) => i.source).length > 1 && (
-                <Button variant="secondary" className="w-full" onClick={() => exportItems(items)} disabled={!onSizes.length || busy === "export"}>
-                  Download all images (zip)
+              <Button variant="secondary" onClick={() => stepFrame(1)} aria-label="Forward one frame">
+                Frame ›
+              </Button>
+              {active.source && (
+                <Button variant="ghost" onClick={() => setFramePick(false)}>
+                  Back to the crop
                 </Button>
               )}
-              <p className="text-xs text-slate-500">Files are named after the image and size, for example webinar-850x500.jpg.</p>
-            </Card>
+            </div>
           </div>
+        ) : (
+          <>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+              {ratios.length > 1 ? (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-sm font-medium text-slate-700">Crop for</span>
+                  {ratios.map(([k, s]) => (
+                    <Chip key={k} active={k === curRatio} onClick={() => setRatio(k)}>
+                      {onSizes
+                        .filter((o) => ratioKey(o) === k)
+                        .map(sizeKey)
+                        .join(", ")
+                        .replace(/x/g, "×") || sizeKey(s)}
+                    </Chip>
+                  ))}
+                </div>
+              ) : (
+                <span className="truncate text-sm text-slate-600">
+                  {active.name} · {active.w}×{active.h}
+                </span>
+              )}
+              {active.kind === "video" && (
+                <Button variant="ghost" onClick={() => setFramePick(true)}>
+                  Pick another frame
+                </Button>
+              )}
+              <label className="ml-auto flex w-56 items-center gap-2 text-sm text-slate-700">
+                Zoom
+                <input
+                  type="range"
+                  min={100}
+                  max={400}
+                  value={Math.round(crop.zoom * 100)}
+                  onChange={(e) => setCrop({ zoom: Number(e.target.value) / 100 })}
+                  className="min-w-0 flex-1 accent-[var(--f-ink)]"
+                />
+                <span className="w-10 text-right tabular-nums text-slate-500">{Math.round(crop.zoom * 100)}%</span>
+              </label>
+              <Button variant="secondary" {...compareProps}>
+                Hold to see original
+              </Button>
+            </div>
+            <div className="relative min-h-[280px] flex-1">
+              {ratios.length ? (
+                <CropEditor item={active} ratio={Number(curRatio)} crop={crop} onChange={setCrop} graded={!compare} />
+              ) : (
+                <p className="grid h-full place-items-center text-sm text-slate-600">Turn on at least one size on the right.</p>
+              )}
+            </div>
+            {onSizes.length > 0 && (
+              <section aria-label="Results" className="flex shrink-0 items-end gap-4 overflow-x-auto rounded-2xl border border-slate-200 bg-white px-4 py-3">
+                {onSizes.map((s) => (
+                  <Output key={sizeKey(s)} item={active} size={s} graded={!compare} fitHeight={110} onOpen={() => setZoomSize(s)} />
+                ))}
+                <p className="min-w-40 flex-1 self-center text-xs text-slate-500">Every size you turn on shows here and updates as you change it. Click one to see it at actual size.</p>
+              </section>
+            )}
+          </>
+        )}
+      </main>
+
+      {/* Settings */}
+      <aside aria-label="Settings" className="flex min-h-0 flex-col border-t border-slate-200 bg-white lg:border-l lg:border-t-0">
+        <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-4">
+          <section className="space-y-3">
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-semibold text-slate-900">Look</h2>
+              {items.length > 1 && active && (
+                <button className="text-xs font-semibold text-indigo-600 hover:underline" onClick={applyToAll}>
+                  Use on all images
+                </button>
+              )}
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {PRESETS.map((p) => (
+                <Chip key={p.id} active={active?.preset === p.id} onClick={() => setGrade(p.grade, p.id)}>
+                  {p.label}
+                </Chip>
+              ))}
+            </div>
+            <label className="flex items-center gap-2 text-sm text-slate-800">
+              <input type="checkbox" checked={!!active?.grade.auto} disabled={!active} onChange={(e) => setGrade({ auto: e.target.checked })} className="accent-[var(--f-ink)]" />
+              Auto levels and colour balance
+            </label>
+            <div className="space-y-1.5">
+              {SLIDERS.map((s) => {
+                const v = active?.grade[s.key] ?? 0;
+                return (
+                  <label key={s.key} className="grid grid-cols-[104px_minmax(0,1fr)_32px] items-center gap-2 text-xs text-slate-700" onDoubleClick={() => setGrade({ [s.key]: 0 })}>
+                    {s.label}
+                    <input
+                      type="range"
+                      min={s.min}
+                      max={100}
+                      value={v}
+                      disabled={!active}
+                      onChange={(e) => setGrade({ [s.key]: Number(e.target.value) })}
+                      className="w-full accent-[var(--f-ink)]"
+                    />
+                    <span className="text-right tabular-nums text-slate-500">{v > 0 && s.min < 0 ? `+${v}` : v}</span>
+                  </label>
+                );
+              })}
+            </div>
+            <p className="text-xs text-slate-500">Double-click a slider to reset it.</p>
+          </section>
+
+          <section className="space-y-2 border-t border-slate-200 pt-4">
+            <h2 className="text-sm font-semibold text-slate-900">Sizes</h2>
+            <ul className="space-y-1.5">
+              {sizes.map((s, i) => (
+                <li key={sizeKey(s)} className="flex items-center gap-2 text-sm text-slate-800">
+                  <label className="flex flex-1 items-center gap-2">
+                    <input type="checkbox" checked={s.on} onChange={() => saveSizes(sizes.map((o, j) => (j === i ? { ...o, on: !o.on } : o)))} className="accent-[var(--f-ink)]" />
+                    {s.w} × {s.h}
+                  </label>
+                  {!s.builtIn && (
+                    <button className="text-xs text-slate-500 hover:text-red-600" onClick={() => saveSizes(sizes.filter((_, j) => j !== i))} aria-label={`Remove ${s.w} by ${s.h}`}>
+                      Remove
+                    </button>
+                  )}
+                </li>
+              ))}
+            </ul>
+            <div className="flex items-center gap-1.5">
+              <Input value={customW} onChange={(e) => setCustomW(e.target.value)} placeholder="Width" inputMode="numeric" aria-label="Custom width" />
+              <span className="text-slate-400">×</span>
+              <Input value={customH} onChange={(e) => setCustomH(e.target.value)} placeholder="Height" inputMode="numeric" aria-label="Custom height" onKeyDown={(e) => e.key === "Enter" && addSize()} />
+              <Button variant="secondary" onClick={addSize} disabled={!customW || !customH}>
+                Add
+              </Button>
+            </div>
+          </section>
         </div>
+
+        <section aria-label="Download" className="shrink-0 space-y-3 border-t border-slate-200 p-4">
+          <FileNameFields naming={naming} setNaming={setNaming} products={products} example={example} />
+          <div className="flex gap-2">
+            <Select value={format} onChange={(e) => setFormat(e.target.value as Format)} aria-label="Format">
+              <option value="jpeg">JPG</option>
+              <option value="webp">WebP</option>
+              <option value="png">PNG</option>
+            </Select>
+            {format !== "png" && (
+              <Select value={quality} onChange={(e) => setQuality(Number(e.target.value))} aria-label="Quality">
+                {[100, 95, 90, 85, 80, 70].map((q) => (
+                  <option key={q} value={q}>
+                    Quality {q}
+                  </option>
+                ))}
+              </Select>
+            )}
+          </div>
+          <div className="flex gap-2">
+            <Button className="flex-1" onClick={() => active && exportItems([active])} disabled={!active?.source || !onSizes.length || busy === "export"}>
+              {busy === "export" ? <Spinner /> : null}
+              {onSizes.length > 1 ? `Download ${onSizes.length} sizes` : "Download"}
+            </Button>
+            {items.filter((i) => i.source).length > 1 && (
+              <Button variant="secondary" onClick={() => exportItems(items)} disabled={!onSizes.length || busy === "export"}>
+                All (zip)
+              </Button>
+            )}
+          </div>
+        </section>
+      </aside>
+
+      {zoomSize && active && createPortal(
+        <div role="dialog" aria-modal="true" aria-label={`${zoomSize.w} by ${zoomSize.h} at actual size`} className="fixed inset-0 z-50 grid place-items-center bg-slate-950/70 p-6" onClick={() => setZoomSize(null)} onKeyDown={(e) => e.key === "Escape" && setZoomSize(null)}>
+          <div className="max-h-full max-w-full space-y-3 overflow-auto rounded-2xl bg-white p-4" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between gap-4">
+              <span className="text-sm font-semibold text-slate-900">Actual size</span>
+              <div className="flex gap-2">
+                <Button variant="secondary" {...compareProps}>
+                  Hold to see original
+                </Button>
+                <Button variant="secondary" onClick={() => setZoomSize(null)} autoFocus>
+                  Close
+                </Button>
+              </div>
+            </div>
+            <Output item={active} size={zoomSize} graded={!compare} />
+          </div>
+        </div>,
+        document.body,
+      )}
     </div>
   );
 }
@@ -545,31 +619,51 @@ function SourceThumb({ item }: { item: Item }) {
     ctx.drawImage(item.source, (c.width - item.w * s) / 2, (c.height - item.h * s) / 2, item.w * s, item.h * s);
   }, [item.source, item.w, item.h]);
   return item.source ? (
-    <canvas ref={ref} width={96} height={56} className="h-7 w-12 shrink-0 rounded bg-slate-100 object-cover" />
+    <canvas ref={ref} width={112} height={112} className="block h-14 w-14 bg-slate-100" />
   ) : (
-    <span className="grid h-7 w-12 shrink-0 place-items-center rounded bg-slate-900 text-[10px] font-bold text-white">VIDEO</span>
+    <span className="grid h-14 w-14 place-items-center bg-slate-900 text-[10px] font-bold text-white">VIDEO</span>
   );
 }
 
-/** The whole source with the crop box over it; drag the box to move it. */
-function CropEditor({ item, ratio, crop, onChange }: { item: Item; ratio: number; crop: Crop; onChange: (c: Partial<Crop>) => void }) {
+/**
+ * The whole source, fitted to the space it has, with the crop box over it; drag the box
+ * to move it. Shown with the current look applied, so this is the live result.
+ */
+function CropEditor({ item, ratio, crop, onChange, graded }: { item: Item; ratio: number; crop: Crop; onChange: (c: Partial<Crop>) => void; graded: boolean }) {
+  const wrapRef = useRef<HTMLDivElement>(null);
   const ref = useRef<HTMLCanvasElement>(null);
   const boxRef = useRef<HTMLDivElement>(null);
   const drag = useRef<{ x: number; y: number; cx: number; cy: number } | null>(null);
+  const [avail, setAvail] = useState({ w: 0, h: 0 });
+  useEffect(() => {
+    const el = wrapRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setAvail({ w: el.clientWidth, h: el.clientHeight }));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const fit = avail.w && avail.h ? Math.min(avail.w / item.w, avail.h / item.h) : 0;
+  const dw = Math.max(1, Math.floor(item.w * fit));
+  const dh = Math.max(1, Math.floor(item.h * fit));
   useEffect(() => {
     const c = ref.current;
-    if (!c || !item.source) return;
-    const s = Math.min(1, 1200 / item.w);
-    c.width = Math.round(item.w * s);
-    c.height = Math.round(item.h * s);
-    c.getContext("2d")!.drawImage(item.source, 0, 0, c.width, c.height);
-  }, [item.source, item.w, item.h]);
+    if (!c || !item.source || !item.stats || !fit) return;
+    const raf = requestAnimationFrame(() => {
+      // Draw at screen resolution, capped so dragging a slider stays smooth.
+      const s = Math.min(1, (Math.min(2, window.devicePixelRatio || 1) * dw) / item.w, 1600 / item.w);
+      const size = { w: Math.max(1, Math.round(item.w * s)), h: Math.max(1, Math.round(item.h * s)) };
+      const out = renderThumb(item.source!, item.w, item.h, size, DEFAULT_CROP, item.grade, item.stats!, graded);
+      c.width = out.width;
+      c.height = out.height;
+      c.getContext("2d")!.drawImage(out, 0, 0);
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [item.source, item.stats, item.w, item.h, item.grade, graded, dw, fit]);
   const r = cropRect(item.w, item.h, ratio, crop);
 
   const onDown = (e: ReactPointerEvent) => {
     (e.target as Element).setPointerCapture(e.pointerId);
-    const rect = r;
-    drag.current = { x: e.clientX, y: e.clientY, cx: (rect.x + rect.w / 2) / item.w, cy: (rect.y + rect.h / 2) / item.h };
+    drag.current = { x: e.clientX, y: e.clientY, cx: (r.x + r.w / 2) / item.w, cy: (r.y + r.h / 2) / item.h };
   };
   const onMove = (e: ReactPointerEvent) => {
     const d = drag.current;
@@ -589,71 +683,87 @@ function CropEditor({ item, ratio, crop, onChange }: { item: Item; ratio: number
   };
 
   return (
-    <div ref={boxRef} className="relative mx-auto w-full overflow-hidden rounded-lg bg-slate-100 select-none" style={{ aspectRatio: `${item.w} / ${item.h}`, maxHeight: 520, maxWidth: (520 * item.w) / item.h }}>
-      <canvas ref={ref} className="block h-full w-full" />
-      <div
-        role="slider"
-        tabIndex={0}
-        aria-label="Crop area. Drag or use the arrow keys to move it."
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-valuenow={Math.round(((r.x + r.w / 2) / item.w) * 100)}
-        aria-valuetext={`${Math.round(r.w)} by ${Math.round(r.h)} pixels from the source`}
-        onPointerDown={onDown}
-        onPointerMove={onMove}
-        onPointerUp={() => (drag.current = null)}
-        onKeyDown={onKey}
-        className="absolute cursor-move outline-none ring-2 ring-white focus-visible:ring-indigo-400"
-        style={{
-          left: `${(r.x / item.w) * 100}%`,
-          top: `${(r.y / item.h) * 100}%`,
-          width: `${(r.w / item.w) * 100}%`,
-          height: `${(r.h / item.h) * 100}%`,
-          boxShadow: "0 0 0 9999px rgba(8, 15, 25, 0.55)",
-        }}
-      >
-        <span className="pointer-events-none absolute inset-0 grid grid-cols-3 grid-rows-3">
-          {Array.from({ length: 9 }).map((_, i) => (
-            <span key={i} className="border border-white/25" />
-          ))}
-        </span>
-      </div>
+    <div ref={wrapRef} className="absolute inset-0 grid place-items-center">
+      {fit > 0 && (
+        <div ref={boxRef} className="relative overflow-hidden rounded-lg bg-slate-100 shadow-[var(--f-shadow)] select-none" style={{ width: dw, height: dh }}>
+          <canvas ref={ref} className="block h-full w-full" />
+          <div
+            role="slider"
+            tabIndex={0}
+            aria-label="Crop area. Drag or use the arrow keys to move it."
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={Math.round(((r.x + r.w / 2) / item.w) * 100)}
+            aria-valuetext={`${Math.round(r.w)} by ${Math.round(r.h)} pixels from the source`}
+            onPointerDown={onDown}
+            onPointerMove={onMove}
+            onPointerUp={() => (drag.current = null)}
+            onKeyDown={onKey}
+            className="absolute cursor-move touch-none outline-none ring-2 ring-white focus-visible:ring-indigo-400"
+            style={{
+              left: `${(r.x / item.w) * 100}%`,
+              top: `${(r.y / item.h) * 100}%`,
+              width: `${(r.w / item.w) * 100}%`,
+              height: `${(r.h / item.h) * 100}%`,
+              boxShadow: "0 0 0 9999px rgba(8, 15, 25, 0.55)",
+            }}
+          >
+            <span className="pointer-events-none absolute inset-0 grid grid-cols-3 grid-rows-3">
+              {Array.from({ length: 9 }).map((_, i) => (
+                <span key={i} className="border border-white/25" />
+              ))}
+            </span>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
 
-/** One output size, rendered exactly as it will download. */
-function Output({ item, size, graded }: { item: Item; size: Size; graded: boolean }) {
+/**
+ * One output size, rendered exactly as it will download. With `fitHeight` it is shown
+ * scaled down to that height (the strip under the stage) and opens at actual size on click.
+ */
+function Output({ item, size, graded, fitHeight, onOpen }: { item: Item; size: Size; graded: boolean; fitHeight?: number; onOpen?: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
   const crop = item.crops[ratioKey(size)] ?? DEFAULT_CROP;
   const rect = item.source ? cropRect(item.w, item.h, size.w / size.h, crop) : null;
   const upscale = rect ? size.w / rect.w : 1;
+  const shownW = fitHeight ? Math.round((size.w / size.h) * Math.min(fitHeight, size.h)) : size.w;
   useEffect(() => {
     if (!item.source || !item.stats || !ref.current) return;
     const host = ref.current;
     const raf = requestAnimationFrame(() => {
       const c = renderThumb(item.source!, item.w, item.h, size, crop, item.grade, item.stats!, graded);
       c.className = "block h-auto max-w-full rounded-md shadow-sm ring-1 ring-black/10";
-      c.style.width = `${size.w}px`;
+      c.style.width = `${shownW}px`;
       c.setAttribute("role", "img");
       c.setAttribute("aria-label", `${size.w} by ${size.h} thumbnail${graded ? "" : ", original colours"}`);
       host.replaceChildren(c);
     });
     return () => cancelAnimationFrame(raf);
-  }, [item.source, item.stats, item.w, item.h, size, crop, item.grade, graded]);
+  }, [item.source, item.stats, item.w, item.h, size, crop, item.grade, graded, shownW]);
+  const soft =
+    upscale > 1.05 ? (
+      <span className="rounded-full bg-amber-100 px-2 py-0.5 text-amber-800" title="Zoom out or use a bigger source to keep it sharp.">
+        {fitHeight ? `Soft: enlarged ${Math.round(upscale * 100)}%` : `Enlarged ${Math.round(upscale * 100)}% from ${Math.round(rect!.w)}px wide, so it may look soft. Zoom out or use a bigger source.`}
+      </span>
+    ) : null;
   return (
-    <figure className="space-y-1.5">
-      <figcaption className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
+    <figure className="shrink-0 space-y-1.5">
+      <figcaption className="flex flex-wrap items-center gap-2 text-xs text-slate-500" style={fitHeight ? { maxWidth: Math.max(shownW, 160) } : undefined}>
         <span className="font-semibold text-slate-800">
           {size.w} × {size.h}
         </span>
-        {upscale > 1.05 ? (
-          <span className="rounded-full bg-amber-100 px-2 py-0.5 text-amber-800">
-            Enlarged {Math.round(upscale * 100)}% from {Math.round(rect!.w)}px wide, so it may look soft. Zoom out or use a bigger source.
-          </span>
-        ) : null}
+        {soft}
       </figcaption>
-      <div ref={ref} className="min-h-10" />
+      {onOpen ? (
+        <button type="button" onClick={onOpen} aria-label={`See ${size.w} by ${size.h} at actual size`} className="block cursor-zoom-in rounded-md focus-visible:outline-2 focus-visible:outline-indigo-500">
+          <div ref={ref} style={{ width: shownW, height: fitHeight ? Math.min(fitHeight, size.h) : undefined }} />
+        </button>
+      ) : (
+        <div ref={ref} className="min-h-10" />
+      )}
     </figure>
   );
 }

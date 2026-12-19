@@ -16,17 +16,20 @@ export function Traces() {
 /**
  * App frame. `hero` puts the header on the Home hero's colours and lets the page
  * draw the hero band right under it; `wide` gives the page the full width.
+ * `barStart` sits in the page bar right after the crumbs (e.g. a page's tabs).
  */
 export function Shell({
   children,
   crumbs,
   actions,
+  barStart,
   wide,
   hero,
 }: {
   children: ReactNode;
   crumbs?: { label: string; href?: string }[];
   actions?: ReactNode;
+  barStart?: ReactNode;
   wide?: boolean;
   hero?: boolean;
 }) {
@@ -145,6 +148,7 @@ export function Shell({
                 ))}
               </nav>
             ) : null}
+            {barStart}
             {actions && <div className="ml-auto flex flex-wrap items-center gap-2">{actions}</div>}
           </div>
         </div>
