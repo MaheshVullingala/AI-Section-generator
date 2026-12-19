@@ -1,37 +1,8 @@
 "use client";
-import Link from "next/link";
 import { useState, type FormEvent } from "react";
-import { allowanceLevel, requestMore, usd, usedFraction, useAllowance, type AllowanceLevel } from "@/lib/allowance";
+import { allowanceLevel, requestMore, usd, usedFraction, useAllowance } from "@/lib/allowance";
 import type { Allowance } from "@/lib/types";
 import { Button, cx } from "../ui";
-
-const BAR: Record<AllowanceLevel, string> = { none: "bg-indigo-600", ok: "bg-indigo-600", warn: "bg-amber-700", high: "bg-red-600", over: "bg-red-600" };
-const TEXT: Record<AllowanceLevel, string> = { none: "text-slate-500", ok: "text-slate-500", warn: "text-amber-700", high: "text-red-700", over: "text-red-700" };
-
-/** This month's spend against the allowance, for the header. Links to the usage page. */
-export function UsageMeter() {
-  const [a] = useAllowance();
-  if (!a) return null;
-  const level = allowanceLevel(a);
-  const f = usedFraction(a);
-  return (
-    <Link
-      href="/usage"
-      title={a.limit_usd == null ? `${usd(a.spent_usd)} of Imagio usage this month` : `${usd(a.spent_usd)} of your ${usd(a.limit_usd)} Imagio allowance this month`}
-      className={cx("flex items-center gap-2 rounded px-2 py-1 font-mono text-[11px] uppercase tracking-wider hover:bg-slate-100", TEXT[level])}
-    >
-      <span>
-        {usd(a.spent_usd)}
-        {a.limit_usd != null && <span className="text-slate-400"> / {usd(a.limit_usd)}</span>}
-      </span>
-      {f != null && (
-        <span className="hidden h-1.5 w-14 overflow-hidden rounded-full bg-slate-200 sm:block" aria-hidden>
-          <span className={cx("block h-full", BAR[level])} style={{ width: `${Math.min(100, Math.round(f * 100))}%` }} />
-        </span>
-      )}
-    </Link>
-  );
-}
 
 /** The 70% and 90% warnings, and the request form at 100%. Shown above the chat box. */
 export function AllowanceNotice({ allowance }: { allowance: Allowance | null }) {

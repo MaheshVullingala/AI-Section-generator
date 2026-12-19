@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { errorMessage } from "./claude";
 import { ERROR_DETAIL, retryPlan } from "./errors";
 import { pasteSteps } from "./export";
-import { navMatch } from "./nav";
+import { initials, jumpPages, mainTabs, matches, navMatch } from "./nav";
 import type { ChatMessage, Section } from "./types";
 
 const m = (role: ChatMessage["role"], text: string, kind?: ChatMessage["kind"]): ChatMessage => ({ id: text, role, text, kind, createdAt: 0 });
@@ -54,5 +54,26 @@ describe("retryPlan", () => {
   it("offers nothing when the last message isn't an error", () => {
     expect(retryPlan(section([m("user", "a hero")]), false)).toBeNull();
     expect(retryPlan(section([m("assistant", "hi", "text"), m("assistant", "x", "error")]), true)).toBeNull();
+  });
+});
+
+describe("top bar", () => {
+  it("has no Home tab: the logo goes home", () => {
+    expect(mainTabs(true).map((t) => t.label)).toEqual(["Templates", "Review", "Tools"]);
+    expect(mainTabs(false).map((t) => t.label)).toEqual(["Templates", "Image studio"]);
+  });
+  it("only lists Admin in search for admins", () => {
+    expect(jumpPages(true, true).some((p) => p.href === "/admin")).toBe(true);
+    expect(jumpPages(true, false).some((p) => p.href === "/admin")).toBe(false);
+    expect(jumpPages(false, false).some((p) => p.href === "/review")).toBe(false);
+  });
+  it("makes initials from an email", () => {
+    expect(initials("jane.doe@x.com")).toBe("JD");
+    expect(initials("superadmin@gmail.com")).toBe("SU");
+    expect(initials("")).toBe("?");
+  });
+  it("matches every word", () => {
+    expect(matches("pdf html", "PDF to HTML")).toBe(true);
+    expect(matches("brand x", "Brand library")).toBe(false);
   });
 });
