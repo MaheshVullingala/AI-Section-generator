@@ -24,10 +24,12 @@ import { DEFAULT_BREAKPOINTS, emptyDesignSystem, uid } from "@/lib/tokens";
 import type { Project, Section, SectionCode } from "@/lib/types";
 import { uploadImage } from "@/lib/upload";
 import { Preview } from "../Preview";
+import { fileStem } from "@/lib/fileName";
 import { Button, Card, Chip, Field, Input, Select, Spinner, Textarea, cx } from "../ui";
+import { FileNameFields, useNaming } from "./FileNameFields";
 import { useRole } from "./AuthGate";
 
-type Panel = "parts" | "interactive" | "animate" | "look";
+type Panel = "parts" | "interactive" | "animate" | "look" | "save";
 type Drag =
   | { kind: "move" | "size"; id: string; start: { x: number; y: number }; orig: ImageRegion }
   | { kind: "draw"; start: { x: number; y: number }; box?: { x: number; y: number; w: number; h: number } };
@@ -77,6 +79,24 @@ export function InteractiveStudio() {
   const drag = useRef<Drag | null>(null);
   const [ghost, setGhost] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const [stage, setStage] = useState<"edit" | "live">("edit");
+  const hasImage = cfg !== null;
+  const [showMini, setShowMini] = useState(true);
+  const { naming, setNaming, products, remember } = useNaming();
+  // Fit the editing board to the space it has, keeping the image's shape.
+  const fitRef = useRef<HTMLDivElement>(null);
+  const [avail, setAvail] = useState({ w: 0, h: 0 });
+  useEffect(() => {
+    const el = fitRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => {
+      const w = Math.max(0, el.clientWidth - 16),
+        h = Math.max(0, el.clientHeight - 16);
+      setAvail((a) => (a.w === w && a.h === h ? a : { w, h }));
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [hasImage, stage]);
 
   useEffect(() => {
     store
@@ -361,9 +381,14 @@ export function InteractiveStudio() {
       setBusy(null);
     }
   }
+  const exportName = `${fileStem(naming, [], title || "interactive-image")}.html`;
+  const breakpoints = project?.designSystem.breakpoints?.length ? project.designSystem.breakpoints : DEFAULT_BREAKPOINTS;
+  const fitScale = cfg && avail.w && avail.h ? Math.min(avail.w / cfg.width, avail.h / cfg.height) : 0;
+  const fitBox = { w: cfg ? Math.floor(cfg.width * fitScale) : 0, h: cfg ? Math.floor(cfg.height * fitScale) : 0 };
   function exportHtml() {
     if (!code) return;
-    downloadFile(`${(title || "interactive-image").toLowerCase().replace(/[^a-z0-9]+/g, "-")}.html`, buildStandalonePage(code, ds, rootClass, title));
+    downloadFile(exportName, buildStandalonePage(code, ds, rootClass, title));
+    remember();
   }
   async function copyCode() {
     if (!code) return;
@@ -384,18 +409,7 @@ export function InteractiveStudio() {
   const imgSrc = localUrl ?? cfg?.src ?? "";
 
   return (
-    <div className="space-y-5">
-      <p className="text-slate-600">
-        Upload a diagram, product shot or illustration. Imagio finds its parts; you pick how they react and move, then save it as a section or export the code.
-      </p>
-      {error && (
-        <div role="alert" className="flex items-start justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-          {error}
-          <button className="font-semibold" onClick={() => setError(null)}>
-            Dismiss
-          </button>
-        </div>
-      )}
+    <div className="flex min-h-0 flex-1 flex-col lg:grid lg:grid-cols-[minmax(0,1fr)_384px]">
       <input
         ref={inputRef}
         type="file"
@@ -408,53 +422,84 @@ export function InteractiveStudio() {
         }}
       />
 
-      {!cfg ? (
-        <button
-          type="button"
-          onClick={() => inputRef.current?.click()}
-          onDragOver={(e) => e.preventDefault()}
-          onDrop={(e) => {
-            e.preventDefault();
-            const f = e.dataTransfer.files?.[0];
-            if (f) addFile(f);
-          }}
-          className="flex min-h-[320px] w-full flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-slate-300 bg-white p-8 text-center transition hover:border-indigo-500"
-          disabled={busy !== null}
-        >
-          {busy ? <Spinner /> : null}
-          <span className="font-display text-lg font-bold text-slate-900">{busy === "load" ? "Opening…" : busy ? "Uploading…" : "Drop an image here, or click to choose one"}</span>
-          <span className="max-w-md text-sm text-slate-600">PNG, JPG, WebP or GIF. Diagrams, infographics, product shots and illustrations work best.</span>
-        </button>
-      ) : (
-        <>
-          <Card className="flex flex-wrap items-end gap-3 p-4">
-            <div className="min-w-[220px] flex-1">
-              <Field label="What is this image? (optional)" help="Helps Imagio name the parts, e.g. “our AI stack: agents on top, platform below”.">
-                <Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="A sentence of context" />
-              </Field>
-            </div>
-            <Button onClick={findParts} disabled={busy !== null}>
-              {busy === "claude" ? <Spinner /> : null} {cfg.regions.length ? "Find parts again" : "Find parts with Imagio"}
-            </Button>
-            <Button variant="secondary" onClick={() => inputRef.current?.click()} disabled={busy !== null}>
-              Replace image
-            </Button>
-            {cfg.regions.length > 0 && (
-              <span className="w-full text-xs text-slate-500">Finding parts again replaces the current parts and their text. Each run costs a few cents.</span>
-            )}
-          </Card>
-
-          <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_380px]">
-            <Card className="p-3">
-              <div className="mb-2 flex flex-wrap items-center justify-between gap-2 px-1 text-xs text-slate-500">
-                <span>Drag on the image to draw a part. Drag a box to move it, its corner to resize. Arrow keys nudge the selected part.</span>
-                <span className="tabular-nums">{cfg.regions.length} parts</span>
+      {/* Stage */}
+      <main className={cx("flex min-h-0 min-w-0 flex-col gap-3 p-4", !cfg && "lg:col-span-2")}>
+        {error && (
+          <div role="alert" className="flex items-start justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-sm text-red-700">
+            {error}
+            <button className="font-semibold" onClick={() => setError(null)}>
+              Dismiss
+            </button>
+          </div>
+        )}
+        {!cfg ? (
+          <button
+            type="button"
+            onClick={() => inputRef.current?.click()}
+            onDragOver={(e) => e.preventDefault()}
+            onDrop={(e) => {
+              e.preventDefault();
+              const f = e.dataTransfer.files?.[0];
+              if (f) addFile(f);
+            }}
+            className="flex min-h-[320px] w-full flex-1 flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-slate-300 bg-white p-8 text-center transition hover:border-indigo-500"
+            disabled={busy !== null}
+          >
+            {busy ? <Spinner /> : null}
+            <span className="font-display text-lg font-bold text-slate-900">{busy === "load" ? "Opening…" : busy ? "Uploading…" : "Drop an image here, or click to choose one"}</span>
+            <span className="max-w-md text-sm text-slate-600">
+              Upload a diagram, product shot or illustration. Imagio finds its parts; you pick how they react and move, then save it as a section or export the code. PNG, JPG, WebP or GIF.
+            </span>
+          </button>
+        ) : (
+          <>
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="inline-flex rounded-lg bg-slate-100 p-0.5" role="tablist" aria-label="Stage">
+                {(
+                  [
+                    ["edit", "Edit parts"],
+                    ["live", "Live preview"],
+                  ] as const
+                ).map(([id, label]) => (
+                  <button
+                    key={id}
+                    role="tab"
+                    aria-selected={stage === id}
+                    onClick={() => setStage(id)}
+                    className={cx("whitespace-nowrap rounded-md px-3 py-1.5 text-sm font-medium", stage === id ? "bg-white text-slate-900 shadow-sm" : "text-slate-600 hover:text-slate-900")}
+                  >
+                    {label}
+                  </button>
+                ))}
               </div>
-              <div className="rounded-xl bg-[repeating-conic-gradient(#eef2f5_0_25%,transparent_0_50%)] bg-[length:16px_16px] p-2">
+              <Input
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+                placeholder="What is this image? e.g. our AI stack: agents on top, platform below (optional)"
+                aria-label="What is this image? Optional, helps Imagio name the parts."
+                className="min-w-[200px] flex-1"
+              />
+              <Button onClick={findParts} disabled={busy !== null} title={cfg.regions.length ? "Replaces the current parts and their text. Each run costs a few cents." : undefined}>
+                {busy === "claude" ? <Spinner /> : null} {cfg.regions.length ? "Find parts again" : "Find parts with Imagio"}
+              </Button>
+              <Button variant="secondary" onClick={() => inputRef.current?.click()} disabled={busy !== null}>
+                Replace image
+              </Button>
+            </div>
+
+            {stage === "edit" ? (
+              <div className="relative flex min-h-[320px] flex-1 flex-col rounded-2xl border border-slate-200 bg-white p-3">
+                <div className="mb-2 flex flex-wrap items-center justify-between gap-2 px-1 text-xs text-slate-500">
+                  <span>Drag on the image to draw a part. Drag a box to move it, its corner to resize. Arrow keys nudge the selected part.</span>
+                  <span className="tabular-nums">{cfg.regions.length} parts</span>
+                </div>
+                <div ref={fitRef} className="relative min-h-0 flex-1 rounded-xl bg-[repeating-conic-gradient(#eef2f5_0_25%,transparent_0_50%)] bg-[length:16px_16px]">
+                  <div className="absolute inset-2 grid place-items-center">
+                    {fitBox.w > 0 && (
                 <div
                   ref={boardRef}
-                  className="relative mx-auto cursor-crosshair touch-none select-none"
-                  style={{ aspectRatio: `${cfg.width} / ${cfg.height}`, maxHeight: "70vh", maxWidth: "100%" }}
+                  className="relative cursor-crosshair touch-none select-none"
+                  style={{ width: fitBox.w, height: fitBox.h }}
                   onPointerDown={down}
                   onPointerMove={move}
                   onPointerUp={up}
@@ -491,31 +536,76 @@ export function InteractiveStudio() {
                     />
                   )}
                 </div>
-              </div>
-            </Card>
-
-            <Card className="space-y-4 p-4">
-              <div className="inline-flex w-full rounded-lg bg-slate-100 p-0.5" role="tablist" aria-label="Settings">
-                {(
-                  [
-                    ["parts", "Parts"],
-                    ["interactive", "Interactive"],
-                    ["animate", "Animate"],
-                    ["look", "Look"],
-                  ] as [Panel, string][]
-                ).map(([id, label]) => (
-                  <button
-                    key={id}
-                    role="tab"
-                    aria-selected={panel === id}
-                    onClick={() => setPanel(id)}
-                    className={cx("flex-1 rounded-md px-2 py-1.5 text-sm font-medium", panel === id ? "bg-white text-slate-900 shadow-sm" : "text-slate-600 hover:text-slate-900")}
-                  >
-                    {label}
+                    )}
+                  </div>
+                </div>
+                {code && showMini && (
+                  <figure className="absolute bottom-4 right-4 z-10 w-72 rounded-xl bg-[var(--f-ink)] p-2 text-[var(--f-on-ink)] shadow-[var(--f-shadow-lg)]">
+                    <figcaption className="mb-1.5 flex items-center justify-between gap-2 px-1 text-xs font-semibold">
+                      <span>Live</span>
+                      <span className="flex gap-3">
+                        <button className="underline-offset-2 hover:underline" onClick={() => setStage("live")}>
+                          Expand
+                        </button>
+                        <button className="underline-offset-2 hover:underline" onClick={() => setShowMini(false)}>
+                          Hide
+                        </button>
+                      </span>
+                    </figcaption>
+                    <div className="max-h-64 overflow-hidden rounded-md bg-white">
+                      <Preview code={code} designSystem={ds} rootClass={rootClass} breakpoints={breakpoints} compact />
+                    </div>
+                  </figure>
+                )}
+                {code && !showMini && (
+                  <button className="absolute bottom-4 right-4 z-10 rounded-lg bg-[var(--f-ink)] px-3 py-1.5 text-xs font-semibold text-[var(--f-on-ink)] shadow" onClick={() => setShowMini(true)}>
+                    Show live preview
                   </button>
-                ))}
+                )}
               </div>
+            ) : (
+              <div className="min-h-[320px] flex-1 overflow-auto rounded-2xl border border-slate-200 bg-white p-3">
+                {code ? (
+                  <>
+                    <p className="mb-2 px-1 text-sm text-slate-600">Hover, tap and scroll it here. This is exactly what Export HTML and Copy code give you.</p>
+                    <Preview code={code} designSystem={ds} rootClass={rootClass} breakpoints={breakpoints} />
+                  </>
+                ) : (
+                  <p className="grid h-full place-items-center text-sm text-slate-600">The preview appears once the image has loaded.</p>
+                )}
+              </div>
+            )}
+          </>
+        )}
+      </main>
 
+      {/* Settings */}
+      {cfg && (
+        <aside aria-label="Settings" className="flex min-h-0 flex-col border-t border-slate-200 bg-white lg:border-l lg:border-t-0">
+          <div className="shrink-0 p-4 pb-0">
+            <div className="inline-flex w-full rounded-lg bg-slate-100 p-0.5" role="tablist" aria-label="Settings">
+              {(
+                [
+                  ["parts", "Parts"],
+                  ["interactive", "Interactive"],
+                  ["animate", "Animate"],
+                  ["look", "Look"],
+                  ["save", "Save"],
+                ] as [Panel, string][]
+              ).map(([id, label]) => (
+                <button
+                  key={id}
+                  role="tab"
+                  aria-selected={panel === id}
+                  onClick={() => setPanel(id)}
+                  className={cx("flex-1 rounded-md px-1.5 py-1.5 text-sm font-medium", panel === id ? "bg-white text-slate-900 shadow-sm" : "text-slate-600 hover:text-slate-900")}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="min-h-0 flex-1 overflow-y-auto p-4">
               {panel === "parts" && (
                 <div className="space-y-3">
                   {cfg.regions.length === 0 ? (
@@ -642,38 +732,43 @@ export function InteractiveStudio() {
                   </div>
                 </div>
               )}
-            </Card>
-          </div>
 
-          <Card className="flex flex-wrap items-end gap-3 p-4">
-            <div className="min-w-[200px] flex-1">
-              <Field label="Section name">
-                <Input value={title} onChange={(e) => setTitle(e.target.value.slice(0, 120))} />
-              </Field>
+              {panel === "save" && (
+                <div className="space-y-4">
+                  <Field label="Section name">
+                    <Input value={title} onChange={(e) => setTitle(e.target.value.slice(0, 120))} />
+                  </Field>
+                  <Field label="Project">
+                    <Select value={projectId} onChange={(e) => setProjectId(e.target.value)}>
+                      {projects.length === 0 && <option value="">Quick sections</option>}
+                      {projects.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.name}
+                        </option>
+                      ))}
+                    </Select>
+                  </Field>
+                  <div className="space-y-2 border-t border-slate-200 pt-4">
+                    <h3 className="text-sm font-semibold text-slate-900">File name for exported HTML</h3>
+                    <FileNameFields naming={naming} setNaming={setNaming} products={products} example={exportName} />
+                  </div>
+                </div>
+              )}
+          </div>
+          <div className="shrink-0 space-y-2 border-t border-slate-200 p-4">
+            <div className="flex flex-wrap gap-2">
+              <Button onClick={save} disabled={busy !== null} className="flex-1 whitespace-nowrap">
+                {busy === "save" ? <Spinner /> : null} {section && section.projectId === projectId ? "Save new version" : "Save to project"}
+              </Button>
+              <Button variant="secondary" onClick={exportHtml} disabled={!code}>
+                Export HTML
+              </Button>
+              <Button variant="secondary" onClick={copyCode} disabled={!code}>
+                {copied ? "Copied" : "Copy code"}
+              </Button>
             </div>
-            <div className="min-w-[200px]">
-              <Field label="Project">
-                <Select value={projectId} onChange={(e) => setProjectId(e.target.value)}>
-                  {projects.length === 0 && <option value="">Quick sections</option>}
-                  {projects.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name}
-                    </option>
-                  ))}
-                </Select>
-              </Field>
-            </div>
-            <Button onClick={save} disabled={busy !== null}>
-              {busy === "save" ? <Spinner /> : null} {section && section.projectId === projectId ? "Save new version" : "Save to project"}
-            </Button>
-            <Button variant="secondary" onClick={exportHtml} disabled={!code}>
-              Export HTML
-            </Button>
-            <Button variant="secondary" onClick={copyCode} disabled={!code}>
-              {copied ? "Copied" : "Copy code"}
-            </Button>
             {saved && (
-              <span className="w-full text-sm text-emerald-700">
+              <span className="block text-sm text-emerald-700">
                 Saved.{" "}
                 <Link href={`/s/${saved}`} className="font-semibold underline">
                   Open the section
@@ -681,16 +776,8 @@ export function InteractiveStudio() {
                 to review it or send it for review.
               </span>
             )}
-          </Card>
-
-          {code && (
-            <div>
-              <h2 className="mb-2 font-display text-lg font-bold text-slate-900">Preview</h2>
-              <p className="mb-2 text-sm text-slate-600">Hover, tap and scroll it here. This is exactly what Export HTML and Copy code give you.</p>
-              <Preview code={code} designSystem={ds} rootClass={rootClass} breakpoints={project?.designSystem.breakpoints?.length ? project.designSystem.breakpoints : DEFAULT_BREAKPOINTS} />
-            </div>
-          )}
-        </>
+          </div>
+        </aside>
       )}
     </div>
   );

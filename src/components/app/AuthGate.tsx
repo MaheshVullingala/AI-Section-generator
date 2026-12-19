@@ -146,7 +146,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
 function Centered({ title, children }: { title: string; children: ReactNode }) {
   return (
     <div className="f-hero relative grid min-h-screen place-items-center px-4">
-      <div className="relative z-10 w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-6 shadow-[var(--f-shadow-lg)]">
+      <div className="relative z-10 w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-6 text-slate-900 shadow-[var(--f-shadow-lg)]">
         <div className="mb-5 flex items-center gap-2.5 text-xl text-slate-900">
           <Logo size={30} />
           <Wordmark />
@@ -160,7 +160,7 @@ function Centered({ title, children }: { title: string; children: ReactNode }) {
 }
 
 const fieldCls =
-  "w-full rounded border border-slate-300 bg-slate-50 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-600/20";
+  "w-full rounded border border-slate-300 bg-slate-50 px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-600/20";
 
 function TextField({ label, ...p }: { label: string } & React.InputHTMLAttributes<HTMLInputElement>) {
   return (
