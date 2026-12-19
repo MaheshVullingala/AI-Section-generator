@@ -9,6 +9,8 @@ import { ThumbnailStudio } from "./ThumbnailStudio";
 /**
  * Image studio: one page for the image tools, one tab each. Add a tool by adding a
  * tab here and rendering its component below (the tab id is the ?tab= value).
+ * On large screens the studio fills the window (header 4rem + page bar 3rem) so the
+ * picture and its controls are always on screen together; each panel scrolls on its own.
  */
 const TABS = [
   { id: "thumbnails", label: "Thumbnails" },
@@ -20,10 +22,11 @@ export function ImageStudio() {
   const param = useSearchParams().get("tab");
   const tab: TabId = TABS.some((t) => t.id === param) ? (param as TabId) : "thumbnails";
   return (
-    <Shell crumbs={[{ label: "Image studio" }]} wide>
-      <div className="mx-auto max-w-[1500px] px-4 py-8 sm:px-6">
-        <h1 className="mb-4 text-3xl font-bold text-slate-900">Image studio</h1>
-        <nav aria-label="Image tools" className="mb-5 flex gap-1 border-b border-slate-200">
+    <Shell
+      crumbs={[{ label: "Image studio" }]}
+      wide
+      barStart={
+        <nav aria-label="Image tools" className="flex gap-0.5 rounded-lg bg-slate-100 p-0.5">
           {TABS.map((t) => (
             <Link
               key={t.id}
@@ -31,14 +34,17 @@ export function ImageStudio() {
               scroll={false}
               aria-current={t.id === tab ? "page" : undefined}
               className={cx(
-                "-mb-px border-b-2 px-4 py-2.5 text-sm font-semibold transition",
-                t.id === tab ? "border-[var(--f-ink)] text-slate-900" : "border-transparent text-slate-500 hover:text-slate-900",
+                "rounded-md px-3 py-1 text-sm font-semibold transition",
+                t.id === tab ? "bg-white text-slate-900 shadow-sm" : "text-slate-600 hover:text-slate-900",
               )}
             >
               {t.label}
             </Link>
           ))}
         </nav>
+      }
+    >
+      <div className="flex flex-col lg:h-[calc(100dvh-7rem)] lg:min-h-[560px]">
         {tab === "thumbnails" && <ThumbnailStudio />}
         {tab === "interactive" && <InteractiveStudio />}
       </div>
