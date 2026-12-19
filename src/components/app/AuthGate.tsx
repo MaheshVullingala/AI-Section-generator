@@ -287,29 +287,3 @@ function SignIn() {
   );
 }
 
-/** Signed-in email and a sign-out button, for the header. */
-export function AccountMenu() {
-  const session = useSession();
-  const role = useRole();
-  const toggle = role.realMaker ? (
-    <button
-      className={`rounded-full px-2.5 py-1 font-medium ${role.viewAsUser ? "bg-amber-100 text-amber-800" : "hover:bg-[color-mix(in_srgb,currentColor_12%,transparent)]"}`}
-      title="See Imagio the way users do: templates and their own sections only"
-      onClick={() => role.setViewAsUser(!role.viewAsUser)}
-    >
-      {role.viewAsUser ? `Viewing as user · back to ${ROLE_LABELS[role.role]}` : "View as user"}
-    </button>
-  ) : null;
-  if (!supabase || !session) return toggle ? <div className="flex items-center text-xs">{toggle}</div> : null;
-  return (
-    <div className="flex items-center gap-1.5 text-xs">
-      {toggle}
-      <span className="hidden max-w-48 truncate opacity-75 xl:inline" title={`${session.user.email} · ${ROLE_LABELS[role.role]}${role.canApprove && role.role !== "admin" ? " · can approve" : ""}`}>
-        {session.user.email} · {ROLE_LABELS[role.role]}
-      </span>
-      <button className="rounded-full px-2.5 py-1 font-medium hover:bg-[color-mix(in_srgb,currentColor_12%,transparent)]" onClick={() => supabase!.auth.signOut()}>
-        Sign out
-      </button>
-    </div>
-  );
-}

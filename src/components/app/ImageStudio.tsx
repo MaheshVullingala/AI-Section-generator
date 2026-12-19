@@ -44,7 +44,7 @@ export function ImageStudio() {
         </nav>
       }
     >
-      <div className="flex flex-col lg:h-[calc(100dvh-7rem)] lg:min-h-[560px]">
+      <div className="flex flex-col lg:h-[calc(100dvh-7rem)] lg:min-h-[560px] xl:h-[calc(100dvh-4rem)]">
         {tab === "thumbnails" && <ThumbnailStudio />}
         {tab === "interactive" && <InteractiveStudio />}
       </div>
