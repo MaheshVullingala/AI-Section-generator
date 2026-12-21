@@ -9,10 +9,13 @@ const m = (role: ChatMessage["role"], text: string, kind?: ChatMessage["kind"]):
 const section = (messages: ChatMessage[], extra: Partial<Section> = {}) => ({ messages, ...extra }) as Section;
 
 describe("navMatch", () => {
-  it("puts projects and sections under Home", () => {
+  it("puts projects and sections under Projects", () => {
     expect(navMatch("/", "/")).toBe(true);
-    expect(navMatch("/", "/p/p_1")).toBe(true);
-    expect(navMatch("/", "/s/sg-1")).toBe(true);
+    expect(navMatch("/", "/p/p_1")).toBe(false);
+    expect(navMatch("/projects", "/projects")).toBe(true);
+    expect(navMatch("/projects", "/p/p_1")).toBe(true);
+    expect(navMatch("/projects", "/s/sg-1")).toBe(true);
+    expect(navMatch("/projects", "/")).toBe(false);
     expect(navMatch("/", "/brand")).toBe(false);
   });
   it("matches sub-pages but not look-alike paths", () => {
@@ -59,7 +62,7 @@ describe("retryPlan", () => {
 
 describe("top bar", () => {
   it("has no Home tab: the logo goes home", () => {
-    expect(mainTabs(true).map((t) => t.label)).toEqual(["Templates", "Review", "Tools"]);
+    expect(mainTabs(true).map((t) => t.label)).toEqual(["Projects", "Templates", "Review", "Tools"]);
     expect(mainTabs(false).map((t) => t.label)).toEqual(["Templates", "Image studio"]);
   });
   it("only lists Admin in search for admins", () => {
