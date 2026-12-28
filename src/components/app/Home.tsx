@@ -133,6 +133,7 @@ export function Home() {
   /** "all", a workspace id, "personal" or "shared". */
   const [space, setSpace] = useState("all");
   const [error, setError] = useState("");
+  const [createError, setCreateError] = useState("");
   const [brief, setBrief] = useState("");
   const [target, setTarget] = useState("");
   const [starting, setStarting] = useState(false);
@@ -190,10 +191,15 @@ export function Home() {
   const name = email ? email.split("@")[0].replace(/[._-]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()) : "";
 
   const createProject = async () => {
+    setCreateError("");
     const ws = draft.workspaceId === "personal" ? null : draft.workspaceId || newWs;
     const p = { ...newProject(draft.name.trim() || "Untitled project", "project", ws), businessType: draft.businessType, businessDescription: draft.businessDescription };
-    await store.saveProject(p);
-    router.push(`/p/${p.id}/settings?new=1`);
+    try {
+      await store.saveProject(p);
+      router.push(`/p/${p.id}/settings?new=1`);
+    } catch (e) {
+      setCreateError(e instanceof Error ? e.message : String(e));
+    }
   };
 
   const createBlank = async () => {
@@ -415,6 +421,11 @@ export function Home() {
             <Field label="Describe the business" help="What it sells, who it's for, what makes it different. Used for every section in this project.">
               <Textarea value={draft.businessDescription} onChange={(e) => setDraft({ ...draft, businessDescription: e.target.value })} />
             </Field>
+            {createError && (
+              <p role="alert" className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700">
+                {createError}
+              </p>
+            )}
             <div className="flex gap-2">
               <Button onClick={createProject}>Create and set up design system</Button>
               <Button variant="ghost" onClick={() => setCreating(false)}>
