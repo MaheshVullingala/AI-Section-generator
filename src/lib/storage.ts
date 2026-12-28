@@ -164,30 +164,40 @@ async function selectRows<R>(cols: string, build: (cols: string) => PromiseLike<
   }
   return check((await build("data")) as { data: R | null; error: { message: string } | null });
 }
-const fromProjectRow = (r: ProjectRow): Project => ({
+const fromProjectRow = (r: ProjectRow): Project => seen({
   ...r.data,
   ...(r.workspace_id !== undefined ? { workspaceId: r.workspace_id } : {}),
   ...(r.created_by ? { ownerId: r.created_by } : {}),
   ...(r.access ? { access: r.access } : {}),
 });
-const fromFillRow = (r: FillRow): Fill => ({ ...r.data, ...(r.created_by ? { ownerId: r.created_by } : {}), ...(r.access ? { access: r.access } : {}) });
+const fromFillRow = (r: FillRow): Fill => seen({ ...r.data, ...(r.created_by ? { ownerId: r.created_by } : {}), ...(r.access ? { access: r.access } : {}) });
 const shareTable = (kind: ShareKind) => (kind === "project" ? "project_shares" : "fill_shares");
 const shareKey = (kind: ShareKind) => (kind === "project" ? "project_id" : "fill_id");
 
+/** Ids of everything this tab has loaded or saved, to tell a new object from one that was deleted meanwhile. */
+const known = new Set<string>();
+function seen<T extends { id: string }>(item: T): T {
+  known.add(item.id);
+  return item;
+}
+
 /**
- * Saves one row: updates it, or adds it when it isn't there yet. Not an upsert: Postgres also
- * checks an upserted row against the table's read rule, and that rule looks the row up by id,
- * so a row that doesn't exist yet was always refused.
+ * Saves one row: updates it, or adds it when it's new. Not an upsert: Postgres also checks an
+ * upserted row against the table's read rule, and that rule looks the row up by id, so a row
+ * that didn't exist yet was always refused.
  */
 async function saveRow(table: "projects" | "sections" | "templates" | "fills", row: { id: string } & Record<string, unknown>): Promise<void> {
   const { id, ...values } = row;
   const update = async () => check(await sg().from(table).update(values).eq("id", id).select("id"))!.length > 0;
-  if (await update()) return;
-  const { error } = await sg().from(table).insert(row);
-  if (!error) return;
-  if (error.code !== "23505") throw new Error(error.message);
-  // The row exists after all: another save added it a moment ago, or this person may not change it.
-  if (!(await update())) throw new Error("You don't have permission to change this. Ask its owner for edit access.");
+  if (!(await update())) {
+    // Loaded earlier but not updatable now: adding it again would bring back something deleted.
+    if (known.has(id)) throw new Error("This couldn't be saved. It was deleted, or you don't have permission to change it.");
+    const { error } = await sg().from(table).insert(row);
+    // 23505: another save added the same row a moment ago, so update that one.
+    if (error && !(error.code === "23505" && (await update())))
+      throw new Error(error.code === "42501" || error.code === "23505" ? "This couldn't be saved. You don't have permission to add or change it here." : error.message);
+  }
+  known.add(id);
 }
 
 /** Shared store in the section_gen schema of Imagio's Supabase database. */
@@ -212,10 +222,11 @@ export const supabaseStore: Store = {
   async listSections(projectId) {
     let q = sg().from("sections").select("data").order("updated_at", { ascending: false });
     if (projectId) q = q.eq("project_id", projectId);
-    return check(await q)!.map((r: Row<Section>) => r.data);
+    return check(await q)!.map((r: Row<Section>) => seen(r.data));
   },
   async getSection(id) {
-    return (check(await sg().from("sections").select("data").eq("id", id).maybeSingle()) as Row<Section> | null)?.data ?? null;
+    const row = check(await sg().from("sections").select("data").eq("id", id).maybeSingle()) as Row<Section> | null;
+    return row ? seen(row.data) : null;
   },
   async saveSection(s) {
     const data = { ...s, updatedAt: Date.now() };
@@ -225,10 +236,11 @@ export const supabaseStore: Store = {
     check(await sg().from("sections").delete().eq("id", id));
   },
   async listTemplates() {
-    return check(await sg().from("templates").select("data").order("updated_at", { ascending: false }))!.map((r: Row<Template>) => r.data);
+    return check(await sg().from("templates").select("data").order("updated_at", { ascending: false }))!.map((r: Row<Template>) => seen(r.data));
   },
   async getTemplate(id) {
-    return (check(await sg().from("templates").select("data").eq("id", id).maybeSingle()) as Row<Template> | null)?.data ?? null;
+    const row = check(await sg().from("templates").select("data").eq("id", id).maybeSingle()) as Row<Template> | null;
+    return row ? seen(row.data) : null;
   },
   async saveTemplate(t) {
     const data = { ...t, updatedAt: Date.now() };

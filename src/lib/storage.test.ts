@@ -32,9 +32,13 @@ vi.mock("./supabase", () => ({
 import { newProject, store } from "./storage";
 import type { Fill } from "./template/types";
 
-const fill: Fill = { id: "sg-1", templateId: "tpl", templateVersion: 1, title: "Mine", content: { values: {}, groups: {}, backgrounds: {}, brandMotions: {} }, createdAt: 1, updatedAt: 1 };
+// Each test gets its own id: the store remembers ids for as long as the tab is open.
+let fill: Fill;
+let n = 0;
+const newFill = (): Fill => ({ id: `sg-new-${++n}`, templateId: "tpl", templateVersion: 1, title: "Mine", content: { values: {}, groups: {}, backgrounds: {}, brandMotions: {} }, createdAt: 1, updatedAt: 1 });
 
 beforeEach(() => {
+  fill = newFill();
   db.rows.clear();
   db.locked.clear();
   db.beforeInsert = null;
@@ -47,27 +51,40 @@ describe("saving to the shared database", () => {
     await store.saveProject(p);
     await store.saveFill(fill);
     expect(db.rows.get(p.id)).toMatchObject({ name: "Launch", kind: "project", workspace_id: null });
-    expect(db.rows.get("sg-1")).toMatchObject({ template_id: "tpl", title: "Mine" });
+    expect(db.rows.get(fill.id)).toMatchObject({ template_id: "tpl", title: "Mine" });
   });
 
   it("updates a row that is already there", async () => {
     await store.saveFill(fill);
     await store.saveFill({ ...fill, title: "Renamed" });
     expect(db.rows.size).toBe(1);
-    expect(db.rows.get("sg-1")).toMatchObject({ title: "Renamed" });
+    expect(db.rows.get(fill.id)).toMatchObject({ title: "Renamed" });
   });
 
   it("still saves when another save adds the row first", async () => {
-    db.beforeInsert = () => db.rows.set("sg-1", { id: "sg-1", title: "First" });
+    db.beforeInsert = () => db.rows.set(fill.id, { id: fill.id, title: "First" });
     await store.saveFill({ ...fill, title: "Second" });
-    expect(db.rows.get("sg-1")).toMatchObject({ title: "Second" });
+    expect(db.rows.get(fill.id)).toMatchObject({ title: "Second" });
+  });
+
+  it("doesn't bring back something that was deleted while it was open", async () => {
+    const open = { ...fill, id: "sg-2" };
+    await store.saveFill(open);
+    db.rows.delete("sg-2");
+    await expect(store.saveFill({ ...open, title: "Late autosave" })).rejects.toThrow(/deleted/);
+    expect(db.rows.has("sg-2")).toBe(false);
+  });
+
+  it("says so in plain words when the person may not add the row", async () => {
+    db.insertError = { code: "42501", message: "new row violates row-level security policy" };
+    await expect(store.saveFill(fill)).rejects.toThrow(/don't have permission/);
   });
 
   it("says so when the person may not change the row", async () => {
-    db.rows.set("sg-1", { id: "sg-1", title: "Theirs" });
-    db.locked.add("sg-1");
+    db.rows.set(fill.id, { id: fill.id, title: "Theirs" });
+    db.locked.add(fill.id);
     await expect(store.saveFill(fill)).rejects.toThrow(/permission/);
-    expect(db.rows.get("sg-1")).toMatchObject({ title: "Theirs" });
+    expect(db.rows.get(fill.id)).toMatchObject({ title: "Theirs" });
   });
 
   it("passes on other database errors", async () => {
