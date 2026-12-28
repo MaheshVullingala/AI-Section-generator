@@ -41,6 +41,7 @@ Does it do what was asked, including the empty, error, loading and signed-out ca
 that apply to the files touched:
 
 **API routes** (`src/app/api`)
+
 - Calls `authorize()` before any work, with `{ maker: true }` for Claude routes and `{ admin: true }`
   for admin ones. Hiding a button is not access control.
 - Reads the body with `readJson` and a size-capped schema from `src/lib/server/request.ts`.
@@ -51,6 +52,7 @@ that apply to the files touched:
   or in the setup-code flow.
 
 **Database** (`supabase/migrations`)
+
 - A migration that has shipped is not edited; add a new one. It must be safe to run on live data, and
   the app must keep working until it has been run.
 - New tables have row level security and policies. Update policies also have a `with check`, so a row
@@ -59,6 +61,7 @@ that apply to the files touched:
   from `public` and `anon` unless that access is intended.
 
 **Generated sections** (`src/lib/scene`, `brand`, `interactive`, `pdf`, `template`)
+
 - Text and attributes from people or Claude are escaped, SVG goes through `sanitizeSvg`, URLs can't
   be `javascript:`, and previews stay in sandboxed iframes without `allow-same-origin`.
 - Exported CSS stays scoped to the root class and the script to its section. Keyboard use, focus
@@ -66,6 +69,7 @@ that apply to the files touched:
 - Projects, sections and templates that are already saved still open. Storage keys stay `forma.*`.
 
 **App screens** (`src/components`, `src/app`)
+
 - Visible text calls the AI "Imagio", never "Claude".
 - Colours come from the theme variables, so both themes work in light and dark.
 - Admin, Web Designer, Web Developer and User each see only what they should.
@@ -73,6 +77,7 @@ that apply to the files touched:
 - Effects clean up, and a late response can't overwrite newer state or unsaved edits.
 
 **Everywhere**
+
 - No keys, passwords or personal data in code, logs, or `NEXT_PUBLIC_` variables. New environment
   variables are in `.env.example` and the setup docs.
 - Runs on the internal VM as well as Vercel: nothing that only one host supports.
