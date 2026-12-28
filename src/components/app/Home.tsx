@@ -192,8 +192,12 @@ export function Home() {
   const createProject = async () => {
     const ws = draft.workspaceId === "personal" ? null : draft.workspaceId || newWs;
     const p = { ...newProject(draft.name.trim() || "Untitled project", "project", ws), businessType: draft.businessType, businessDescription: draft.businessDescription };
-    await store.saveProject(p);
-    router.push(`/p/${p.id}/settings?new=1`);
+    try {
+      await store.saveProject(p);
+      router.push(`/p/${p.id}/settings?new=1`);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
   };
 
   const createBlank = async () => {

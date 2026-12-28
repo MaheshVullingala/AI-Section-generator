@@ -174,6 +174,22 @@ const fromFillRow = (r: FillRow): Fill => ({ ...r.data, ...(r.created_by ? { own
 const shareTable = (kind: ShareKind) => (kind === "project" ? "project_shares" : "fill_shares");
 const shareKey = (kind: ShareKind) => (kind === "project" ? "project_id" : "fill_id");
 
+/**
+ * Saves one row: updates it, or adds it when it isn't there yet. Not an upsert: Postgres also
+ * checks an upserted row against the table's read rule, and that rule looks the row up by id,
+ * so a row that doesn't exist yet was always refused.
+ */
+async function saveRow(table: "projects" | "sections" | "templates" | "fills", row: { id: string } & Record<string, unknown>): Promise<void> {
+  const { id, ...values } = row;
+  const update = async () => check(await sg().from(table).update(values).eq("id", id).select("id"))!.length > 0;
+  if (await update()) return;
+  const { error } = await sg().from(table).insert(row);
+  if (!error) return;
+  if (error.code !== "23505") throw new Error(error.message);
+  // The row exists after all: another save added it a moment ago, or this person may not change it.
+  if (!(await update())) throw new Error("You don't have permission to change this. Ask its owner for edit access.");
+}
+
 /** Shared store in the section_gen schema of Imagio's Supabase database. */
 export const supabaseStore: Store = {
   async listProjects() {
@@ -186,9 +202,9 @@ export const supabaseStore: Store = {
   },
   async saveProject(p) {
     const data = { ...stripProject(p), updatedAt: Date.now() };
-    const row: Record<string, unknown> = { id: p.id, kind: p.kind, name: p.name, data };
+    const row: { id: string } & Record<string, unknown> = { id: p.id, kind: p.kind, name: p.name, data };
     if (teamSchema && p.workspaceId !== undefined) row.workspace_id = p.workspaceId;
-    check(await sg().from("projects").upsert(row));
+    await saveRow("projects", row);
   },
   async deleteProject(id) {
     check(await sg().from("projects").delete().eq("id", id)); // sections cascade
@@ -203,7 +219,7 @@ export const supabaseStore: Store = {
   },
   async saveSection(s) {
     const data = { ...s, updatedAt: Date.now() };
-    check(await sg().from("sections").upsert({ id: s.id, project_id: s.projectId, title: s.title, data }));
+    await saveRow("sections", { id: s.id, project_id: s.projectId, title: s.title, data });
   },
   async deleteSection(id) {
     check(await sg().from("sections").delete().eq("id", id));
@@ -216,7 +232,7 @@ export const supabaseStore: Store = {
   },
   async saveTemplate(t) {
     const data = { ...t, updatedAt: Date.now() };
-    check(await sg().from("templates").upsert({ id: t.id, title: t.title, status: t.status, project_id: t.projectId, data }));
+    await saveRow("templates", { id: t.id, title: t.title, status: t.status, project_id: t.projectId, data });
   },
   async listFills() {
     const rows = await selectRows<FillRow[]>(FILL_COLS, (c) => sg().from("fills").select(c).order("updated_at", { ascending: false }));
@@ -228,7 +244,7 @@ export const supabaseStore: Store = {
   },
   async saveFill(f) {
     const data = { ...stripFill(f), updatedAt: Date.now() };
-    check(await sg().from("fills").upsert({ id: f.id, template_id: f.templateId, title: f.title, data }));
+    await saveRow("fills", { id: f.id, template_id: f.templateId, title: f.title, data });
   },
   async deleteFill(id) {
     check(await sg().from("fills").delete().eq("id", id));
