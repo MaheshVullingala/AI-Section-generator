@@ -38,6 +38,17 @@ export async function saveAll(ms = 20_000): Promise<boolean> {
 
 export const discardAll = () => open.forEach((w) => w.discard?.());
 
+/**
+ * Starts the page afresh without its unsaved work. Needed when the signed-in person changes: requests and
+ * saves that are still running would otherwise go on in the next person's name.
+ */
+export function startOver() {
+  discardAll();
+  // Pages ask before closing with unsaved work; that was settled before this.
+  window.addEventListener("beforeunload", (e) => e.stopImmediatePropagation(), { capture: true });
+  window.location.reload();
+}
+
 /** Marks a long request (a design, a conversion) as work in progress until it ends. */
 export async function whileBusy<T>(work: Promise<T>): Promise<T> {
   running++;

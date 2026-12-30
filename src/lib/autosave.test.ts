@@ -58,3 +58,27 @@ it("doesn't keep trying when the database refused", async () => {
   expect(save).toHaveBeenCalledTimes(1);
   expect(s.getStatus().error).toBe("No permission");
 });
+
+it("doesn't bring back a save that was running when it was cancelled", async () => {
+  const save = vi.fn(() => new Promise<number>((_, no) => setTimeout(() => no(new Error("offline")), 100)));
+  const s = new Autosaver<number>(save);
+  s.queue(1);
+  await vi.advanceTimersByTimeAsync(50);
+  s.cancel();
+  expect(s.unsaved).toBe(false);
+  await vi.advanceTimersByTimeAsync(200_000);
+  expect(save).toHaveBeenCalledTimes(1);
+  expect(s.unsaved).toBe(false);
+});
+
+it("never looks stored in between while a save is going on or failing", async () => {
+  const s = new Autosaver<number>(async () => {
+    throw new Error("offline");
+  });
+  const seen: boolean[] = [];
+  s.subscribe(() => seen.push(s.unsaved));
+  await s.queue(1);
+  await vi.advanceTimersByTimeAsync(200_000);
+  expect(seen.length).toBeGreaterThan(5);
+  expect(seen).not.toContain(false);
+});

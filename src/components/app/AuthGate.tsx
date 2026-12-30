@@ -1,10 +1,10 @@
 "use client";
 import type { Session } from "@supabase/supabase-js";
 import { createContext, useContext, useEffect, useState, type FormEvent, type ReactNode } from "react";
-import { sg, supabase } from "@/lib/supabase";
+import { sg, supabase, pageOwner, setPageOwner } from "@/lib/supabase";
 import { idleMinutes, idleTimeUp, markActive, setIdleMinutes } from "@/lib/idle";
-import { discardAll, hasUnsaved, saveAll } from "@/lib/unsaved";
-import { Logo, Wordmark } from "../ui";
+import { hasUnsaved, saveAll, startOver } from "@/lib/unsaved";
+import { Logo, Wordmark, DIALOGS } from "../ui";
 import { IdleGuard } from "./IdleGuard";
 
 /** "locked": signed out while a page was open. It stays loaded behind the sign-in screen, with anything unsaved. */
@@ -110,12 +110,6 @@ export function AuthGate({ children }: { children: ReactNode }) {
         await supabase!.auth.signOut({ scope: "local" });
         return;
       }
-      if (admitted && admitted !== s.user.id) {
-        // Someone else signed in: nothing of the earlier person's page may stay or be saved.
-        discardAll();
-        admitted = "";
-        setAccess("loading");
-      }
       setSession(s);
       // A failed check says nothing about access: keep the page (and any unsaved work) open, or offer to try again.
       const unreachable = () => {
@@ -143,6 +137,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
       if (cancelled || mine !== turn) return;
       const back = admitted === s.user.id;
       admitted = data === true ? s.user.id : "";
+      if (admitted) setPageOwner(admitted);
       setIdleMinutes(next?.idle_minutes);
       setProfile(next);
       setAccess(data === true ? "ok" : "no-access");
@@ -150,6 +145,12 @@ export function AuthGate({ children }: { children: ReactNode }) {
     };
     supabase.auth.getSession().then(({ data }) => evaluate(data.session));
     const { data: sub } = supabase.auth.onAuthStateChange((_e, s) => {
+      if (s && pageOwner() && s.user.id !== pageOwner()) {
+        // Someone else signed in: nothing of the earlier person's page may stay, run on or be saved.
+        cancelled = true;
+        setAccess("loading");
+        return startOver();
+      }
       // Defer: calling Supabase inside this callback can deadlock the auth lock.
       setTimeout(() => evaluate(s), 0);
     });
@@ -207,6 +208,8 @@ export function AuthGate({ children }: { children: ReactNode }) {
       <RoleContext.Provider value={role}>
         <div className={access === "locked" ? "invisible" : "contents"} inert={access === "locked"}>
           {children}
+          {/* Dialogs open in here, so the sign-in screen covers and blocks them too. */}
+          <div id={DIALOGS} className="contents" />
         </div>
         {access === "ok" && session && <IdleGuard />}
       </RoleContext.Provider>

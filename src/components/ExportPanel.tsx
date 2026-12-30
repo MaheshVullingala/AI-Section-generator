@@ -1,9 +1,8 @@
 "use client";
 import { useState } from "react";
-import { createPortal } from "react-dom";
 import { buildSnippet, buildStandalonePage, downloadFile, pasteSteps } from "@/lib/export";
 import type { DesignSystem, SectionCode } from "@/lib/types";
-import { Button, Card, cx, useDialog } from "./ui";
+import { Button, Card, cx, Portal, useDialog } from "./ui";
 
 type Tab = "full" | "html" | "css" | "js";
 
@@ -22,7 +21,11 @@ export function ExportButton(props: ExportProps) {
       >
         Export
       </button>
-      {open && createPortal(<ExportDrawer {...props} onClose={() => setOpen(false)} />, document.body)}
+      {open && (
+        <Portal>
+          <ExportDrawer {...props} onClose={() => setOpen(false)} />
+        </Portal>
+      )}
     </>
   );
 }

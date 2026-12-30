@@ -1,10 +1,9 @@
 "use client";
-import { discardAll, saveAll } from "@/lib/unsaved";
+import { discardAll, isBusy, saveAll, startOver } from "@/lib/unsaved";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
-import { createPortal } from "react-dom";
-import { cx, useDialog } from "../ui";
+import { cx, Portal, useDialog } from "../ui";
 import { ThemeSwitch } from "./ThemeSwitch";
 import { ROLE_LABELS, useRole, useSession } from "./AuthGate";
 import { allowanceLevel, usd, usedFraction, useAllowance } from "@/lib/allowance";
@@ -97,6 +96,7 @@ export function AccountMenu({ hero }: { hero?: boolean }) {
   const close = () => setOpen(false);
   const [leaving, setLeaving] = useState(false);
   const signOut = async () => {
+    if (isBusy() && !window.confirm("Imagio is still working on something. Sign out and stop it?")) return;
     setLeaving(true);
     try {
       if (!(await saveAll())) {
@@ -104,6 +104,7 @@ export function AccountMenu({ hero }: { hero?: boolean }) {
         discardAll();
       }
       await supabase!.auth.signOut({ scope: "local" });
+      startOver();
     } finally {
       setLeaving(false);
     }
@@ -250,7 +251,11 @@ export function SearchButton({ hero, compact }: { hero?: boolean; compact?: bool
         </button>
       )}
       {/* On the page itself: inside the header, it would only cover the header. */}
-      {open && createPortal(<SearchDialog onClose={() => setOpen(false)} />, document.body)}
+      {open && (
+        <Portal>
+          <SearchDialog onClose={() => setOpen(false)} />
+        </Portal>
+      )}
     </>
   );
 }

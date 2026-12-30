@@ -10,7 +10,7 @@ import { newSection, store } from "@/lib/storage";
 import type { Project } from "@/lib/types";
 import { BrandThumb } from "../BrandThumb";
 import { BrandColorPicker } from "../editor/BrandColorPicker";
-import { Button, Select, cx } from "../ui";
+import { Button, Select, cx, dialogRoot } from "../ui";
 import { Shell } from "./Shell";
 
 const TRIGGER: Record<MotionTrigger, string> = {
@@ -343,6 +343,6 @@ function Detail({
         </div>
       </div>
     </div>,
-    document.body,
+    dialogRoot(),
   );
 }

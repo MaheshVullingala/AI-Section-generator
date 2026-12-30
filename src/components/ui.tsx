@@ -1,5 +1,6 @@
 "use client";
 import { cloneElement, isValidElement, useEffect, useEffectEvent, useId, useRef, useState, type KeyboardEvent, type ReactElement, type Ref } from "react";
+import { createPortal } from "react-dom";
 import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode, SelectHTMLAttributes, TextareaHTMLAttributes } from "react";
 
 const cx = (...c: (string | false | undefined)[]) => c.filter(Boolean).join(" ");
@@ -107,6 +108,11 @@ export function NumberInput({ value, min, max, onCommit, onClear, ...props }: Om
   );
 }
 
+/** Where dialogs go: outside the page's own layers, but inside what the sign-in screen covers (see AuthGate). */
+export const DIALOGS = "dialogs";
+export const dialogRoot = () => document.getElementById(DIALOGS) ?? document.body;
+export const Portal = ({ children }: { children: ReactNode }) => createPortal(children, dialogRoot());
+
 const FOCUSABLE = 'a[href],button:not(:disabled),input:not(:disabled),select:not(:disabled),textarea:not(:disabled),summary,[tabindex]:not([tabindex="-1"])';
 
 /**
@@ -122,6 +128,7 @@ export function useDialog(onClose: () => void) {
     if (!ref.current?.contains(document.activeElement)) items()[0]?.focus();
     const onKey = (e: globalThis.KeyboardEvent) => {
       if (e.defaultPrevented || (e.key !== "Tab" && e.key !== "Escape")) return;
+      if (ref.current?.closest("[inert]")) return;
       const at = document.activeElement;
       const inside = !!ref.current?.contains(at);
       // Another dialog on top of this one has the keyboard.

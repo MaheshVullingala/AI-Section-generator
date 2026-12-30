@@ -336,7 +336,13 @@ export function PdfStudio() {
     updateActive({ template: { ...active.template, roles } });
   }
 
-  async function saveActive() {
+  /** One save at a time: signing out during a save waits for it instead of storing the same page twice. */
+  const saving = useRef<Promise<void> | null>(null);
+  const once = (save: () => Promise<void>) =>
+    (saving.current ??= save().finally(() => {
+      saving.current = null;
+    }));
+  async function storeActive() {
     if (!active) return;
     setBusy("save");
     setError(null);
@@ -366,7 +372,7 @@ export function PdfStudio() {
       }
     }
   }
-  useUnsaved(items.some((i) => i.dirty), saveChanged);
+  useUnsaved(items.some((i) => i.dirty), () => once(saveChanged));
 
   /** Saves the active page's look (after tweaks) as a template on the project. */
   async function saveLookAsTemplate() {
@@ -596,7 +602,7 @@ export function PdfStudio() {
         <div className="space-y-3">
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="mr-auto font-display text-xl font-bold text-slate-900">{active.doc.title || active.name}</h2>
-            <Button onClick={saveActive} disabled={busy !== null || (!active.dirty && !elsewhere)}>
+            <Button onClick={() => once(storeActive)} disabled={busy !== null || (!active.dirty && !elsewhere)}>
               {busy === "save" ? <Spinner /> : null} {elsewhere ? "Save a copy to this project" : active.dirty ? "Save changes" : "Saved"}
             </Button>
             <Button variant="secondary" onClick={exportHtml}>

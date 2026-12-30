@@ -42,6 +42,19 @@ describe("carryOver", () => {
     expect(out.content.groups["g-list"]).toHaveLength(2);
     expect(out.content.values).toEqual({});
   });
+  it("leaves another list's text alone when an item goes", () => {
+    const two = (cards: string[]) => {
+      const d = design(cards);
+      (d.scene.root.children as SceneNode[]).push({ id: "faq", tag: "div", children: [card("q"), card("r")] } as SceneNode);
+      d.slots.fields.push({ node: "r-t", kind: "text", label: "r" });
+      d.slots.groups.push({ ...d.slots.groups[0], id: "g-faq", containers: [{ node: "faq", items: [0, 1] }] });
+      return d;
+    };
+    const content = filled({ "b-t@o1": "B", "r-t@o1": "FAQ two" }, { "g-list": [{ key: "o1", src: 1 }, { key: "o0", src: 0 }] });
+    const out = carryOver(content, two(["a", "b"]), two(["a"]));
+    expect(out.content.values).toEqual({ "r-t@o1": "FAQ two" });
+    expect(out.dropped).toBe(1);
+  });
   it("moves text along when a list becomes repeatable, or stops being it", () => {
     const fixed = design(["a", "b"], { groups: [] });
     expect(carryOver(filled({ "b-t": "B" }), fixed, design(["a", "b"]))).toMatchObject({ dropped: 0, content: { values: { "b-t@o1": "B" } } });

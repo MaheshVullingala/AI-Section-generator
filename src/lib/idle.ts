@@ -52,4 +52,4 @@ export function setIdleMinutes(minutes: number | null | undefined) {
   write(MINUTES, minutes && minutes >= 5 ? minutes : IDLE_MINUTES);
 }
 /** True when the time is up, e.g. when the browser is opened again the next day. */
-export const idleTimeUp = (now = Date.now()) => lastActive() > 0 && now - lastActive() >= idleMinutes() * 60_000;
+export const idleTimeUp = (now = Date.now()) => lastActive() > 0 && idlePhase(now, lastActive(), idleMinutes() * 60_000, busyElsewhere()) === "out";

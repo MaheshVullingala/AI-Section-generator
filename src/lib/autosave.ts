@@ -18,6 +18,12 @@ export class Autosaver<T> {
   private running: Promise<boolean> | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private tries = 0;
+  /** Goes up on cancel(), so a save still running then is neither put back nor reported. */
+  private round = 0;
+  /** The round of the save that is running, or -1. */
+  private sending = -1;
+  /** The last save was turned down (no permission, deleted), so trying again is no use. */
+  refused = false;
   private status: SaveStatus = { state: "saved", error: "" };
   private listeners = new Set<() => void>();
 
@@ -30,7 +36,7 @@ export class Autosaver<T> {
   getStatus = () => this.status;
   /** True while something isn't stored yet. */
   get unsaved() {
-    return !!this.pending || !!this.running;
+    return !!this.pending || this.sending === this.round;
   }
 
   /** Saves after `delay` ms (each call restarts the wait). Resolves only for immediate saves: true when stored. */
@@ -61,25 +67,33 @@ export class Autosaver<T> {
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
     this.pending = null;
+    this.round++;
     this.set("saved");
   }
 
   private async run(item: T): Promise<boolean> {
+    // Set before anyone is told: until the save ends, this item still counts as unsaved.
+    const round = (this.sending = this.round);
     this.pending = null;
     this.set("saving");
     try {
       const stored = await this.save(item);
       this.tries = 0;
       this.running = null;
+      this.sending = -1;
+      if (round !== this.round) return true;
       this.onSaved?.(stored, item);
       if (!this.pending) this.set("saved");
       return true;
     } catch (e) {
       this.running = null;
+      this.sending = -1;
+      if (round !== this.round) return true;
+      this.refused = e instanceof SaveRefused;
       this.pending ??= { item };
       this.set("failed", e instanceof Error ? e.message : String(e));
       // Trying again only helps when the connection was the problem.
-      if (!(e instanceof SaveRefused) && this.tries < RETRY_MS.length) this.wait(RETRY_MS[this.tries++]);
+      if (!this.refused && this.tries < RETRY_MS.length) this.wait(RETRY_MS[this.tries++]);
       return false;
     }
   }
@@ -113,10 +127,19 @@ export function useAutosave<T>(save: (item: T) => Promise<T>, onSaved: (stored: 
     window.addEventListener("online", onOnline);
     const unregister = registerWork({ unsaved: () => saver.unsaved, save: () => saver.flush(), discard: () => saver.cancel() });
     return () => {
-      unregister();
-      window.removeEventListener("beforeunload", onLeave);
-      window.removeEventListener("online", onOnline);
-      if (saver.unsaved) saver.flush();
+      const close = () => {
+        unregister();
+        window.removeEventListener("beforeunload", onLeave);
+        window.removeEventListener("online", onOnline);
+      };
+      if (!saver.unsaved) return close();
+      // Until it's stored, signing out and closing the tab still have to know about it.
+      const stop = saver.subscribe(() => {
+        if (saver.unsaved && !saver.refused) return;
+        stop();
+        close();
+      });
+      saver.flush();
     };
   }, [saver]);
   return { saver, status };

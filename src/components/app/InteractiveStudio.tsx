@@ -110,12 +110,23 @@ export function InteractiveStudio() {
       .catch(() => {});
   }, []);
 
+  const unsaved = !!cfg && (savedAs?.cfg !== cfg || savedAs.title !== title);
+  /** What's on screen now, to tell whether it changed while something else ran. */
+  const shown = useRef({ cfg, title, unsaved, section: section?.id });
+  useEffect(() => {
+    shown.current = { cfg, title, unsaved, section: section?.id };
+  });
+
   // Reopen a saved interactive image (?section=id).
   const loaded = useRef<string | null>(null);
   useEffect(() => {
     if (!sectionParam) loaded.current = null;
     // Load each opened section once: replacing the picture or saving must not bring the stored one back.
     if (!sectionParam || loaded.current === sectionParam) return;
+    const open = shown.current;
+    // Coming back to it (e.g. from another tab of the studio): what's on screen may hold newer edits.
+    if (open.cfg && open.section === sectionParam) return void (loaded.current = sectionParam);
+    if (open.unsaved && !window.confirm("This interactive image has changes that aren't saved. Open the other one and lose them?")) return;
     loaded.current = sectionParam;
     let off = false;
     (async () => {
@@ -152,12 +163,6 @@ export function InteractiveStudio() {
   }, [project]);
 
   const update = useCallback((patch: Partial<InteractiveImage>) => setCfg((c) => (c ? { ...c, ...patch } : c)), []);
-  /** What's on screen now, to tell whether it changed while a save ran. */
-  const shown = useRef({ cfg, title });
-  useEffect(() => {
-    shown.current = { cfg, title };
-  }, [cfg, title]);
-  const unsaved = !!cfg && (savedAs?.cfg !== cfg || savedAs.title !== title);
   useEffect(() => {
     if (!unsaved) return;
     const onLeave = (e: BeforeUnloadEvent) => e.preventDefault();
@@ -362,7 +367,13 @@ export function InteractiveStudio() {
   const toggle = <T,>(list: T[], v: T) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
 
   // ---- save and export ----
-  async function save() {
+  /** One save at a time: signing out during a save waits for it instead of making a second section. */
+  const saving = useRef<Promise<void> | null>(null);
+  const save = () =>
+    (saving.current ??= storeNow().finally(() => {
+      saving.current = null;
+    }));
+  async function storeNow() {
     if (!cfg) return;
     setBusy("save");
     setError(null);

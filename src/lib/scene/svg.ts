@@ -386,7 +386,7 @@ export function sanitizeSvg(raw: string): string {
  */
 export function scopeSvgIds(svg: string, prefix: string, keep = ""): string {
   const used = new Set([...svg.matchAll(/(?:url\(\s*(?:&quot;|')?#|href="#)([\w-]+)/g)].map((m) => m[1]));
-  const ids = new Set([...svg.matchAll(/\sid="([\w-]+)"/g)].map((m) => m[1]).filter((id) => used.has(id) && !keep.includes(id)));
+  const ids = new Set([...svg.matchAll(/\sid="([\w-]+)"/g)].map((m) => m[1]).filter((id) => used.has(id) && !new RegExp(`#${id}(?![\\w-])|(["'\`])${id}\\1`).test(keep)));
   if (!ids.size) return svg;
   const name = (id: string) => (ids.has(id) ? `${prefix}-${id}` : id);
   return svg

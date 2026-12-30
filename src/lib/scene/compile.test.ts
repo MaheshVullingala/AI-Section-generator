@@ -55,6 +55,8 @@ describe("compileScene", () => {
     expect(html).toContain('fill="url(#sg-1-i-g)"');
     expect(html).toContain('id="p"');
     expect(scopeSvgIds('<svg><use href="#g"/><g id="g"/></svg>', "x", "root.querySelector('#g')")).toContain('id="g"');
+    // A name that only looks like it (linear-gradient) doesn't count.
+    expect(scopeSvgIds('<svg><use href="#grad"/><g id="grad"/></svg>', "x", "background:linear-gradient(red,blue)")).toContain('id="x-grad"');
   });
 });
 

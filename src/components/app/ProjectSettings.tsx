@@ -78,6 +78,7 @@ export function ProjectSettings({ projectId }: { projectId: string }) {
   if (!project) return <Shell>Project not found.</Shell>;
 
   const patch = (p: Partial<Project>) => {
+    if (project.access === "view") return;
     setSaved(false);
     setDirty(true);
     latest.current = { ...(latest.current ?? project), ...p };
@@ -113,7 +114,7 @@ export function ProjectSettings({ projectId }: { projectId: string }) {
         </>
       }
     >
-      <div className="space-y-6">
+      <fieldset disabled={viewOnly} className="min-w-0 space-y-6">
         {error && (
           <p role="alert" className="rounded-sm border-l-2 border-red-600 bg-red-50 px-3 py-2 text-sm text-red-800">
             {error}
@@ -206,7 +207,7 @@ export function ProjectSettings({ projectId }: { projectId: string }) {
           )}
           {!viewOnly && <Button onClick={save} disabled={saving}>{saving ? "Saving…" : isNew ? "Save and continue" : "Save"}</Button>}
         </div>
-      </div>
+      </fieldset>
     </Shell>
   );
 }

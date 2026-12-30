@@ -321,7 +321,8 @@ export function carryOver(content: FillContent, prev: Built, next: Built): { con
   };
 
   const groups: FillContent["groups"] = {};
-  const gone: string[] = [];
+  /** Items left out: which list, and the keys that lead to them. */
+  const gone: { group: string; keys: string[] }[] = [];
   for (const [path, items] of Object.entries(content.groups)) {
     const id = path.split("@")[0];
     const old = prev.slots.groups.find((g) => g.id === id);
@@ -339,13 +340,19 @@ export function carryOver(content: FillContent, prev: Built, next: Built): { con
       if (src >= 0 && key !== null && kept.length < m.g.max) kept.push({ key, src });
       else {
         dropped++;
-        gone.push(outer ? `${outer}.${it.key}` : it.key);
+        gone.push({ group: id, keys: [...(outer?.split(".") ?? []), it.key] });
       }
     }
     groups[at.includes("@") ? `${m.g.id}@${at.split("@")[1]}` : m.g.id] = kept;
   }
   // Content inside an item that was left out goes with it: the item itself is what's counted.
-  const inGone = (path: string) => gone.some((k) => path.split("@")[1] === k || path.split("@")[1]?.startsWith(`${k}.`));
+  const inGone = (path: string) => {
+    const [key, at] = path.split("@");
+    const keys = at?.split(".") ?? [];
+    const levels = before.get(key.split("~")[0]) ?? [];
+    // Every list names its items o0, o1…, so the list has to match too.
+    return gone.some((g) => levels[g.keys.length - 1]?.group.id === g.group && g.keys.every((k, i) => keys[i] === k));
+  };
   const values = carry(Object.fromEntries(Object.entries(content.values).filter(([k]) => !inGone(k))), (key) => fieldIds.has(key));
   const backgrounds = carry(content.backgrounds, (key, v) => !!bgs.get(key)?.options.some((o) => o.value === v));
   const animation = content.animation && next.slots.animations.includes(content.animation) ? content.animation : undefined;
