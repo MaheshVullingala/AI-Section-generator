@@ -128,3 +128,27 @@ describe("resolvePalette", () => {
     expect(p.heroInk).toContain("--color-white");
   });
 });
+
+describe("small print", () => {
+  it("only treats stars around words as formatting", () => {
+    expect(inline("5 * 3 * 2 = 30")).toBe("5 * 3 * 2 = 30");
+    expect(inline("Price* and terms*")).toBe("Price* and terms*");
+    expect(inline("**Bold** and *soft*")).toBe("<strong>Bold</strong> and <em>soft</em>");
+  });
+  it("keeps brackets in web addresses", () => {
+    expect(inline("See https://x.com/A_(b).")).toContain('href="https://x.com/A_(b)"');
+    expect(inline("(see https://x.com/a)")).toContain('href="https://x.com/a" target="_blank" rel="noopener">https://x.com/a</a>)');
+    expect(inline("[A](https://x.com/A_(b))")).toMatch(/href="https:\/\/x.com\/A_\(b\)"[^>]*>A<\/a>$/);
+  });
+  it("keeps the hyphen of a part number that runs over a page", () => {
+    const join = (a: string, b: string) => (mergeParts([{ blocks: [{ type: "paragraph", text: a }] }, { blocks: [{ type: "paragraph", text: b, continues: true }] }], { name: "x.pdf", pages: 2 } as never).blocks[0] as { text: string }).text;
+    expect(join("up to DDR5-", "6400 speeds")).toBe("up to DDR5-6400 speeds");
+    expect(join("an algo-", "rithm")).toBe("an algorithm");
+    expect(join("one -", "two")).toBe("one - two");
+  });
+  it("falls back when a template's color was renamed", () => {
+    const ds = emptyDesignSystem();
+    expect(() => resolvePalette(ds, { accent: "gone", ink: "toString" })).not.toThrow();
+    expect(resolvePalette(ds, { accent: "gone" })).toEqual(resolvePalette(ds));
+  });
+});

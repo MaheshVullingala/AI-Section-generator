@@ -153,6 +153,12 @@ export interface DocPart {
   blocks: (PdfBlock & { continues?: boolean })[];
 }
 
+/** Joins text that ran over a page break. "algo-" + "rithm" is one word; "DDR5-" + "6400" keeps its hyphen. */
+function joinText(a: string, b: string): string {
+  if (/[a-z][-\u2010]$/.test(a) && /^[a-z]/.test(b)) return a.slice(0, -1) + b;
+  return /[^\s-][-\u2010]$/.test(a) ? a + b : `${a} ${b}`;
+}
+
 /**
  * Joins the parts read from consecutive page ranges into one document. A part that starts
  * with { continues: true } carries on the previous part's last paragraph, list, table or
@@ -167,7 +173,7 @@ export function mergeParts(parts: DocPart[], source: PdfDoc["source"]): PdfDoc {
       const prev = doc.blocks[doc.blocks.length - 1];
       if (i === 0 && continues && prev && prev.type === block.type) {
         if (prev.type === "paragraph" && block.type === "paragraph") {
-          prev.text = /[-‐]$/.test(prev.text) ? prev.text.replace(/[-‐]$/, "") + block.text : `${prev.text} ${block.text}`;
+          prev.text = joinText(prev.text, block.text);
           return;
         }
         if (prev.type === "list" && block.type === "list") {
