@@ -9,6 +9,7 @@ import { DesignSystemEditor } from "../DesignSystemEditor";
 import { Button, Card, Field, Input, Select, Textarea } from "../ui";
 import { Shell } from "./Shell";
 import { errorText, LoadFailed } from "./Status";
+import { useUnsaved } from "@/lib/unsaved";
 import { useRole } from "./AuthGate";
 
 const CMS = ["Any / plain HTML", "WordPress (Custom HTML block)", "Webflow (Embed)", "Shopify (Custom Liquid)", "HubSpot", "Framer (Embed)", "Squarespace (Code block)"];
@@ -47,6 +48,30 @@ export function ProjectSettings({ projectId }: { projectId: string }) {
     return () => window.removeEventListener("beforeunload", onLeave);
   }, [dirty]);
 
+  /** Stores what's on screen. True when it's stored. */
+  const storeNow = async () => {
+    const sent = latest.current;
+    if (!sent) return false;
+    setError("");
+    setSaving(true);
+    try {
+      const stored = await store.saveProject(sent);
+      // Something was changed while this saved: it stays on screen, waiting for the next save.
+      if (latest.current !== sent) return false;
+      latest.current = stored;
+      setProject(stored);
+      setDirty(false);
+      setSaved(true);
+      return true;
+    } catch (e) {
+      setError(errorText(e));
+      return false;
+    } finally {
+      setSaving(false);
+    }
+  };
+  useUnsaved(dirty, storeNow);
+
   if (loadError) return <LoadFailed error={loadError} />;
 
   if (project === undefined) return <Shell>Loading…</Shell>;
@@ -59,23 +84,7 @@ export function ProjectSettings({ projectId }: { projectId: string }) {
     setProject(latest.current);
   };
   const save = async () => {
-    setError("");
-    setSaving(true);
-    try {
-      const sent = latest.current ?? project;
-      const stored = await store.saveProject(sent);
-      // Something was changed while this saved: it stays on screen, waiting for the next save.
-      if (latest.current !== sent) return;
-      latest.current = stored;
-      setProject(stored);
-      setDirty(false);
-      setSaved(true);
-      if (isNew) router.push(`/p/${project.id}`);
-    } catch (e) {
-      setError(errorText(e));
-    } finally {
-      setSaving(false);
-    }
+    if ((await storeNow()) && isNew) router.push(`/p/${project.id}`);
   };
   const remove = async () => {
     if (!window.confirm(`Delete "${project.name}" and all its sections? This can't be undone.`)) return;

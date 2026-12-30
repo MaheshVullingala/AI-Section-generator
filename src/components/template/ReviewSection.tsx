@@ -3,6 +3,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAutosave } from "@/lib/autosave";
+import { whileBusy } from "@/lib/unsaved";
 import { compileScene, walk } from "@/lib/scene/compile";
 import { same } from "@/lib/merge";
 import { findNode, findParent } from "@/lib/scene/ops";
@@ -106,11 +107,11 @@ export function ReviewSection({ sectionId }: { sectionId: string }) {
     setClaude("busy");
     setClaudeError("");
     try {
-      const res = await fetch("/api/template-slots", {
+      const res = await whileBusy(fetch("/api/template-slots", {
         method: "POST",
         headers: { "Content-Type": "application/json", ...(await authHeaders()) },
         body: JSON.stringify({ scene: sc, slots: cur.review.slots }),
-      });
+      }));
       const data = (await res.json().catch(() => ({}))) as { slots?: TemplateSlots; notes?: string[]; error?: string };
       if (!res.ok || !data.slots) throw new Error(data.error || `Request failed (${res.status})`);
       // Keep the reviewer's own background, animation and brand choices, and every field or group they changed while this ran.

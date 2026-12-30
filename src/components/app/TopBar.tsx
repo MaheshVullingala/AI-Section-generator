@@ -1,4 +1,5 @@
 "use client";
+import { discardAll, saveAll } from "@/lib/unsaved";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
@@ -93,6 +94,19 @@ export function AccountMenu({ hero }: { hero?: boolean }) {
   const f = usedFraction(a);
   const alert = level === "warn" || level === "high" || level === "over";
   const close = () => setOpen(false);
+  const [leaving, setLeaving] = useState(false);
+  const signOut = async () => {
+    setLeaving(true);
+    try {
+      if (!(await saveAll())) {
+        if (!window.confirm("Some changes couldn't be saved. Sign out and lose them?")) return;
+        discardAll();
+      }
+      await supabase!.auth.signOut({ scope: "local" });
+    } finally {
+      setLeaving(false);
+    }
+  };
   return (
     <div ref={ref} className="relative">
       <button
@@ -169,8 +183,8 @@ export function AccountMenu({ hero }: { hero?: boolean }) {
           {supabase && session && (
             <>
               <div className="my-1 border-t border-slate-200" />
-              <button type="button" role="menuitem" className={itemCls} onClick={() => supabase!.auth.signOut()}>
-                Sign out
+              <button type="button" role="menuitem" className={itemCls} onClick={signOut} disabled={leaving}>
+                {leaving ? "Saving and signing out…" : "Sign out"}
               </button>
             </>
           )}

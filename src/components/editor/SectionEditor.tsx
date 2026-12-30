@@ -8,6 +8,7 @@ import { duplicateNode, findNode, findParent, moveNode, removeNode, updateNode }
 import { minimalPatch, rebasePatch } from "@/lib/refine/edit";
 import type { Scene } from "@/lib/scene/types";
 import { uid } from "@/lib/tokens";
+import { registerWork, whileBusy } from "@/lib/unsaved";
 import type { Allowance, DesignSystem, SavedSection, SectionCode, SectionVersion } from "@/lib/types";
 import { ExportButton } from "../ExportPanel";
 import { Preview } from "../Preview";
@@ -30,7 +31,7 @@ export function makeVersion(code: SectionCode, instruction: string, issues: stri
 }
 
 async function postJson<T>(url: string, body: unknown): Promise<T> {
-  const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json", ...(await authHeaders()) }, body: JSON.stringify(body) });
+  const res = await whileBusy(fetch(url, { method: "POST", headers: { "Content-Type": "application/json", ...(await authHeaders()) }, body: JSON.stringify(body) }));
   const data = await res.json().catch(() => ({}));
   publishAllowance((data as { allowance?: Allowance }).allowance);
   if (!res.ok) throw new Error((data as { error?: string }).error || `Request failed (${res.status})`);
@@ -161,7 +162,11 @@ export function SectionEditor({
       e.preventDefault();
     };
     window.addEventListener("beforeunload", onLeave);
-    return () => window.removeEventListener("beforeunload", onLeave);
+    const unregister = registerWork({ unsaved: () => pendingDraft.current !== null, save: async () => flushDraft(), discard: () => void (pendingDraft.current = null) });
+    return () => {
+      window.removeEventListener("beforeunload", onLeave);
+      unregister();
+    };
   }, [flushDraft]);
   useEffect(() => onSelectionChange?.(selected ? selected.id : null), [selected, onSelectionChange]);
 

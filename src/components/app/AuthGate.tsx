@@ -2,9 +2,13 @@
 import type { Session } from "@supabase/supabase-js";
 import { createContext, useContext, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { sg, supabase } from "@/lib/supabase";
+import { idleMinutes, idleTimeUp, markActive, setIdleMinutes } from "@/lib/idle";
+import { discardAll, hasUnsaved, saveAll } from "@/lib/unsaved";
 import { Logo, Wordmark } from "../ui";
+import { IdleGuard } from "./IdleGuard";
 
-type Access = "loading" | "signed-out" | "no-access" | "unreachable" | "ok";
+/** "locked": signed out while a page was open. It stays loaded behind the sign-in screen, with anything unsaved. */
+type Access = "loading" | "signed-out" | "locked" | "no-access" | "unreachable" | "ok";
 const SessionContext = createContext<Session | null>(null);
 export const useSession = () => useContext(SessionContext);
 
@@ -38,7 +42,7 @@ export interface Role {
   /** The signed-in account's id, to tell your own projects and fills from shared ones. */
   userId: string;
 }
-type Profile = { role: RoleName; is_admin: boolean; is_maker: boolean; can_approve: boolean; workspaces: WorkspaceRef[] };
+type Profile = { role: RoleName; is_admin: boolean; is_maker: boolean; can_approve: boolean; workspaces: WorkspaceRef[]; idle_minutes?: number };
 // Without Supabase (local development) everyone is an admin.
 const LOCAL: Profile = { role: "admin", is_admin: true, is_maker: true, can_approve: true, workspaces: [] };
 const RoleContext = createContext<Role>({
@@ -66,6 +70,8 @@ export function AuthGate({ children }: { children: ReactNode }) {
   const [access, setAccess] = useState<Access>(supabase ? "loading" : "ok");
   const [profile, setProfile] = useState<Profile | null>(supabase ? null : LOCAL);
   const [viewAsUser, setViewAs] = useState(false);
+  /** Signed out because nothing happened for a while. */
+  const [timedOut, setTimedOut] = useState(false);
   /** Goes up on "Try again", to check access once more. */
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
@@ -90,14 +96,31 @@ export function AuthGate({ children }: { children: ReactNode }) {
     const evaluate = async (s: Session | null) => {
       if (cancelled) return;
       const mine = ++turn;
-      setSession(s);
       if (!s) {
+        const idle = idleTimeUp();
+        setTimedOut(idle);
+        // Keep the page: signing in again brings it back as it was, and saves what's left.
+        if (admitted && (idle || hasUnsaved())) return setAccess("locked");
         admitted = "";
+        setSession(null);
         return setAccess("signed-out");
       }
+      // The browser was opened again after the time was up.
+      if (!admitted && idleTimeUp()) {
+        await supabase!.auth.signOut({ scope: "local" });
+        return;
+      }
+      if (admitted && admitted !== s.user.id) {
+        // Someone else signed in: nothing of the earlier person's page may stay or be saved.
+        discardAll();
+        admitted = "";
+        setAccess("loading");
+      }
+      setSession(s);
       // A failed check says nothing about access: keep the page (and any unsaved work) open, or offer to try again.
       const unreachable = () => {
-        if (!cancelled && mine === turn && admitted !== s.user.id) setAccess("unreachable");
+        if (cancelled || mine !== turn) return;
+        setAccess((a) => (admitted !== s.user.id ? "unreachable" : a === "locked" ? "ok" : a));
       };
       let member: { data: unknown; error: unknown };
       let next: Profile | null;
@@ -118,9 +141,12 @@ export function AuthGate({ children }: { children: ReactNode }) {
       if (member.error) return unreachable();
       const { data } = member;
       if (cancelled || mine !== turn) return;
+      const back = admitted === s.user.id;
       admitted = data === true ? s.user.id : "";
+      setIdleMinutes(next?.idle_minutes);
       setProfile(next);
       setAccess(data === true ? "ok" : "no-access");
+      if (back && data === true && hasUnsaved()) void saveAll();
     };
     supabase.auth.getSession().then(({ data }) => evaluate(data.session));
     const { data: sub } = supabase.auth.onAuthStateChange((_e, s) => {
@@ -134,7 +160,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
   }, [attempt]);
 
   if (access === "loading") return <div className="grid min-h-screen place-items-center text-sm text-slate-500">Loading…</div>;
-  if (access === "signed-out") return <SignIn />;
+  if (access === "signed-out") return <SignIn timedOut={timedOut} />;
   if (access === "unreachable")
     return (
       <Centered title="Can't reach Imagio">
@@ -178,7 +204,17 @@ export function AuthGate({ children }: { children: ReactNode }) {
   };
   return (
     <SessionContext.Provider value={session}>
-      <RoleContext.Provider value={role}>{children}</RoleContext.Provider>
+      <RoleContext.Provider value={role}>
+        <div className={access === "locked" ? "invisible" : "contents"} inert={access === "locked"}>
+          {children}
+        </div>
+        {access === "ok" && session && <IdleGuard />}
+      </RoleContext.Provider>
+      {access === "locked" && (
+        <div className="fixed inset-0 z-[1000] overflow-auto bg-white">
+          <SignIn timedOut={timedOut} locked />
+        </div>
+      )}
     </SessionContext.Provider>
   );
 }
@@ -215,7 +251,7 @@ function TextField({ label, ...p }: { label: string } & React.InputHTMLAttribute
  * No email is ever sent. New people request access; an admin approves them and passes on a
  * one-time 6-digit setup code by hand; they use it once to set a password.
  */
-function SignIn() {
+function SignIn({ timedOut, locked }: { timedOut?: boolean; locked?: boolean }) {
   const [mode, setMode] = useState<"password" | "setup" | "request">("password");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -238,6 +274,8 @@ function SignIn() {
     e.preventDefault();
     setBusy(true);
     setError("");
+    // Signing in starts the clock again, before anything checks it.
+    markActive();
     try {
       if (mode === "password") {
         const res = await supabase!.auth.signInWithPassword({ email: addr, password });
@@ -282,6 +320,12 @@ function SignIn() {
         : "Tell us who you are. An admin reviews every request.";
   return (
     <Centered title={title}>
+      {(timedOut || locked) && (
+        <p role="status" className="mb-4 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900">
+          {timedOut ? `You were signed out after ${idleMinutes()} minutes without activity.` : "You were signed out."}
+          {locked && " Sign in again to carry on where you left off."}
+        </p>
+      )}
       <p className="mb-4 text-sm text-slate-600">{intro}</p>
       <form onSubmit={submit} className="space-y-3">
         <TextField label="Work email" type="email" required autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} />

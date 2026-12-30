@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { SaveRefused } from "./storage";
+import { registerWork } from "./unsaved";
 
 export type SaveStatus = { state: "saved" | "saving" | "failed"; error: string };
 
@@ -110,7 +111,9 @@ export function useAutosave<T>(save: (item: T) => Promise<T>, onSaved: (stored: 
     const onOnline = () => void (saver.unsaved && saver.flush());
     window.addEventListener("beforeunload", onLeave);
     window.addEventListener("online", onOnline);
+    const unregister = registerWork({ unsaved: () => saver.unsaved, save: () => saver.flush(), discard: () => saver.cancel() });
     return () => {
+      unregister();
       window.removeEventListener("beforeunload", onLeave);
       window.removeEventListener("online", onOnline);
       if (saver.unsaved) saver.flush();

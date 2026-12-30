@@ -38,7 +38,7 @@ export async function GET(request: Request) {
     sg.from("allowed_emails").select("pattern, created_at").order("pattern"),
     sg.from("user_roles").select("email, role, can_approve"),
     sg.from("setup_codes").select("email, expires_at, attempts"),
-    sg.from("app_settings").select("allowed_domains, code_valid_days").single(),
+    sg.from("app_settings").select("*").single(),
     sg.from("workspaces").select("id, name").order("name"),
     sg.from("workspace_members").select("workspace_id, email"),
   ]);
@@ -134,6 +134,9 @@ export async function POST(request: Request) {
         sg.from("user_roles").delete().eq("email", email),
         sg.from("setup_codes").delete().eq("email", email),
         sg.from("workspace_members").delete().eq("email", email),
+        // What others shared with them, so it doesn't come back if they are added again.
+        sg.from("project_shares").delete().eq("email", email),
+        sg.from("fill_shares").delete().eq("email", email),
       ]);
       const err = results.find((r) => r.error)?.error;
       return err ? fail(err.message, 500) : Response.json({ ok: true });

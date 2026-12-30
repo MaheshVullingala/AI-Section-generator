@@ -1,4 +1,5 @@
 "use client";
+import { useUnsaved, whileBusy } from "@/lib/unsaved";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
@@ -73,6 +74,7 @@ export function InteractiveStudio() {
   const [section, setSection] = useState<Section | null>(null);
   const [title, setTitle] = useState("Interactive image");
   const [saved, setSaved] = useState<string | null>(null);
+  const [savedAs, setSavedAs] = useState<{ cfg: InteractiveImage; title: string } | null>(null);
   const [copied, setCopied] = useState(false);
   const [fill, setFill] = useState<{ key: string; url: string } | null>(null);
   const boardRef = useRef<HTMLDivElement>(null);
@@ -155,7 +157,6 @@ export function InteractiveStudio() {
   useEffect(() => {
     shown.current = { cfg, title };
   }, [cfg, title]);
-  const [savedAs, setSavedAs] = useState<{ cfg: InteractiveImage; title: string } | null>(null);
   const unsaved = !!cfg && (savedAs?.cfg !== cfg || savedAs.title !== title);
   useEffect(() => {
     if (!unsaved) return;
@@ -220,11 +221,11 @@ export function InteractiveStudio() {
         dataUrl = await fileToDataUrl(new File([blob], "image", { type: blob.type || "image/jpeg" }), 1568);
       }
       const size = await loadSize(dataUrl);
-      const res = await fetch("/api/image-regions", {
+      const res = await whileBusy(fetch("/api/image-regions", {
         method: "POST",
         headers: { "Content-Type": "application/json", ...(await authHeaders()) },
         body: JSON.stringify({ image: dataUrl, width: size.w, height: size.h, note }),
-      });
+      }));
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? "Imagio couldn't read the image.");
       const regions = cleanRegions(data.regions);
@@ -404,6 +405,7 @@ export function InteractiveStudio() {
       setBusy(null);
     }
   }
+  useUnsaved(unsaved, save);
   const exportName = `${fileStem(naming, [], title || "interactive-image")}.html`;
   const breakpoints = project?.designSystem.breakpoints?.length ? project.designSystem.breakpoints : DEFAULT_BREAKPOINTS;
   const fitScale = cfg && avail.w && avail.h ? Math.min(avail.w / cfg.width, avail.h / cfg.height) : 0;

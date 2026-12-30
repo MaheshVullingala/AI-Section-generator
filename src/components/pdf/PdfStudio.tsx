@@ -1,4 +1,5 @@
 "use client";
+import { useUnsaved, whileBusy } from "@/lib/unsaved";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -46,7 +47,7 @@ const slugify = (s: string) => s.toLowerCase().replace(/\.pdf$/i, "").replace(/[
 const money = (n: number) => (n < 0.01 ? "under $0.01" : `$${n.toFixed(2)}`);
 
 async function postJson<T>(url: string, body: unknown): Promise<T> {
-  const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json", ...(await authHeaders()) }, body: JSON.stringify(body) });
+  const res = await whileBusy(fetch(url, { method: "POST", headers: { "Content-Type": "application/json", ...(await authHeaders()) }, body: JSON.stringify(body) }));
   const data = await res.json().catch(() => ({ error: `The server answered ${res.status}.` }));
   publishAllowance(data.allowance);
   if (!res.ok) throw new Error(data.error ?? `The server answered ${res.status}.`);
@@ -353,6 +354,20 @@ export function PdfStudio() {
     }
   }
 
+  /** Saves every changed page where it already lives, before signing out. */
+  async function saveChanged() {
+    for (const it of items.filter((i) => i.dirty && i.doc && i.template)) {
+      try {
+        const home = projects.find((p) => p.id === it.section?.projectId);
+        const section = await saveItem(it, home ?? (await ensureProject()));
+        setItems((xs) => xs.map((x) => (x.id === it.id ? { ...x, section, root: section.id, dirty: x.doc !== it.doc || x.template !== it.template } : x)));
+      } catch (e) {
+        setError((e as Error).message);
+      }
+    }
+  }
+  useUnsaved(items.some((i) => i.dirty), saveChanged);
+
   /** Saves the active page's look (after tweaks) as a template on the project. */
   async function saveLookAsTemplate() {
     if (!active?.template) return;
@@ -564,7 +579,7 @@ export function PdfStudio() {
                 <Spinner /> Stop after this page range
               </Button>
             ) : (
-              <Button onClick={convertAll} disabled={!queued}>
+              <Button onClick={() => whileBusy(convertAll())} disabled={!queued}>
                 Convert {items.filter((i) => i.status === "queued").length || ""} PDF{items.filter((i) => i.status === "queued").length === 1 ? "" : "s"}
               </Button>
             )}

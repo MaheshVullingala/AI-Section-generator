@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useAutosave } from "@/lib/autosave";
+import { whileBusy } from "@/lib/unsaved";
 import { extractLinks, fileToDataUrl } from "@/lib/images";
 import { compileScene } from "@/lib/scene/compile";
 import { findNode } from "@/lib/scene/ops";
@@ -110,12 +111,12 @@ async function callChat(payload: { section: Section } & Record<string, unknown>,
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const res = await fetch("/api/chat", {
+    const res = await whileBusy(fetch("/api/chat", {
       method: "POST",
       headers: { "Content-Type": "application/json", ...(await authHeaders()) },
       body: JSON.stringify({ ...payload, section: slimSection(payload.section) }),
       signal: controller.signal,
-    });
+    }));
     const data = (await res.json().catch(() => ({}))) as ChatResponse & { error?: string; allowance?: Allowance };
     // Every reply carries the updated monthly allowance; share it with the meters.
     publishAllowance(data.allowance);
@@ -135,11 +136,11 @@ async function callChat(payload: { section: Section } & Record<string, unknown>,
 }
 
 async function callEnhance(payload: Record<string, unknown>): Promise<EnhanceState & { usage?: unknown }> {
-  const res = await fetch("/api/enhance", {
+  const res = await whileBusy(fetch("/api/enhance", {
     method: "POST",
     headers: { "Content-Type": "application/json", ...(await authHeaders()) },
     body: JSON.stringify(payload),
-  });
+  }));
   const data = (await res.json().catch(() => ({}))) as { error?: string; allowance?: Allowance } & Omit<EnhanceState, "original">;
   publishAllowance(data.allowance);
   if (!res.ok || data.error) throw new Error(data.error || `Something went wrong. Try again.${ERROR_DETAIL}Request failed (${res.status}).`);
