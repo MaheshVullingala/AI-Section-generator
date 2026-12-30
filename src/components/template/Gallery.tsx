@@ -65,6 +65,15 @@ export function Gallery() {
   const myFills = fills.filter((f) => (role.isAdmin && everyone) || isMine(f));
   const listed = tab === "shared" ? sharedFills : myFills;
 
+  const attempt = async (fn: () => Promise<void>) => {
+    setError("");
+    try {
+      await fn();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+  };
   const use = async (t: Template) => {
     setBusy(t.id);
     try {
@@ -77,14 +86,15 @@ export function Gallery() {
   };
 
   const setStatus = async (t: Template, status: Template["status"]) => {
-    const next = { ...t, status };
-    await store.saveTemplate(next);
-    setTemplates((all) => (all ?? []).map((x) => (x.id === t.id ? next : x)));
+    await attempt(async () => {
+      const next = await store.saveTemplate({ ...t, status });
+      setTemplates((all) => (all ?? []).map((x) => (x.id === t.id ? next : x)));
+    });
   };
 
   return (
     <Shell>
-      {error && <p className="mb-4 rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
+      {error && <p role="alert" className="mb-4 rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
       <div className="mb-6 flex flex-wrap items-baseline gap-x-4 gap-y-1">
         <h1 className="text-3xl font-bold text-slate-900">{tab === "mine" ? "My sections" : tab === "shared" ? "Shared with me" : "Templates"}</h1>
         <span className="sg-label">{tab === "mine" ? "Your content in approved designs" : tab === "shared" ? "Sections other people shared with you" : "Approved designs, ready for your content"}</span>
@@ -103,7 +113,7 @@ export function Gallery() {
         ))}
       </nav>
 
-      {templates === null ? (
+      {templates === null && error ? null : templates === null ? (
         <p className="sg-label flex items-center gap-2">
           <Waveform className="h-5 w-16" /> Loading…
         </p>
@@ -182,16 +192,16 @@ export function Gallery() {
                   showOwner={everyone || tab === "shared"}
                   own={isMine(f) || role.isAdmin}
                   onShare={role.userId ? () => setSharing(f) : undefined}
-                  onDuplicate={async () => {
+                  onDuplicate={() => attempt(async () => {
                     const copy: Fill = { ...structuredClone(f), id: uid("sg").replace("_", "-"), title: `${f.title} (copy)`, createdBy: role.email || f.createdBy, ownerId: role.userId || undefined, access: "edit", createdAt: Date.now(), updatedAt: Date.now() };
-                    await store.saveFill(copy);
-                    setFills((all) => [copy, ...all]);
-                  }}
-                  onDelete={async () => {
+                    const stored = await store.saveFill(copy);
+                    setFills((all) => [stored, ...all]);
+                  })}
+                  onDelete={() => attempt(async () => {
                     if (!window.confirm(`Delete "${f.title}"? This can't be undone.`)) return;
                     await store.deleteFill(f.id);
                     setFills((all) => all.filter((x) => x.id !== f.id));
-                  }}
+                  })}
                 />
               ))}
             </div>

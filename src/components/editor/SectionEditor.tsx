@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { checkSection, fixIssuesInstruction } from "@/lib/check";
 import { compileScene } from "@/lib/scene/compile";
 import { duplicateNode, findNode, findParent, moveNode, removeNode, updateNode } from "@/lib/scene/ops";
+import { minimalPatch, rebasePatch } from "@/lib/refine/edit";
 import type { Scene } from "@/lib/scene/types";
 import { uid } from "@/lib/tokens";
 import type { Allowance, DesignSystem, SavedSection, SectionCode, SectionVersion } from "@/lib/types";
@@ -57,7 +58,7 @@ function Issues({ issues }: { issues: string[] }) {
 export function SectionEditor({
   section,
   designSystem,
-  onChange,
+  onCommit,
   onBackToVariants,
   initialVersion,
   hideRefinePanel,
@@ -65,31 +66,43 @@ export function SectionEditor({
   onSelectionChange,
   onAskInChat,
   onDraftChange,
+  clearSelection = 0,
 }: {
   section: SavedSection;
   designSystem: DesignSystem;
-  onChange: (s: SavedSection) => void;
+  /** Adds a version. keepDraft: the unsaved edits on screen aren't part of it, so they stay as a draft. */
+  onCommit: (version: SectionVersion, opts: { keepDraft: boolean }) => void;
   onBackToVariants?: () => void;
   initialVersion?: number;
   /** When a chat drives refinements, the built-in refine panel is hidden. */
   hideRefinePanel?: boolean;
-  /** Reports the design on screen, including unsaved edits. */
-  onWorkingSceneChange?: (scene: Scene | undefined) => void;
+  /** Reports the design on screen, and whether it has unsaved edits. */
+  onWorkingSceneChange?: (scene: Scene | undefined, unsaved: boolean) => void;
   onSelectionChange?: (id: string | null) => void;
   /** When a chat drives refinements, sends the person there to ask about the selected element. */
   onAskInChat?: () => void;
   /** Stores hand edits that aren't a version yet (undefined clears them). */
   onDraftChange: (draft: SavedSection["draft"]) => void;
+  /** Clears the selected element whenever this number changes. */
+  clearSelection?: number;
 }) {
-  const [versionIdx, setVersionIdx] = useState(initialVersion ?? section.versions.length - 1);
-  // Draft states; last is current. Starts from a stored draft if it was made on the version shown.
+  // Opens on the stored draft and the version it was made on, so unsaved edits are never out of sight.
+  const [versionIdx, setVersionIdx] = useState(() => {
+    const drafted = section.draft ? section.versions.findIndex((v) => v.id === section.draft!.baseVersionId) : -1;
+    return initialVersion ?? (drafted >= 0 ? drafted : section.versions.length - 1);
+  });
+  // Draft states; last is current.
   const [history, setHistory] = useState<Scene[]>(() => {
     const d = section.draft;
-    const v = section.versions[initialVersion ?? section.versions.length - 1];
-    return d && v && d.baseVersionId === v.id ? [d.scene] : [];
+    return d && section.versions[versionIdx]?.id === d.baseVersionId ? [d.scene] : [];
   });
   const [future, setFuture] = useState<Scene[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [cleared, setCleared] = useState(clearSelection);
+  if (cleared !== clearSelection) {
+    setCleared(clearSelection);
+    setSelectedId(null);
+  }
   const [mode, setMode] = useState<"edit" | "interact">("edit");
   const [panel, setPanel] = useState<"design" | "refine">("design");
   /** Which half of the side panel shows: the selected element, or the layer tree. */
@@ -108,7 +121,12 @@ export function SectionEditor({
   const issues = useMemo(() => (dirty ? checkSection(code, rootClass, section.spec) : (version.issues ?? [])), [dirty, code, rootClass, section.spec, version.issues]);
   const selected = scene && selectedId ? findNode(scene, selectedId) : null;
 
-  useEffect(() => onWorkingSceneChange?.(scene), [scene, onWorkingSceneChange]);
+  /** The design on screen right now, for replies that arrive after more edits. */
+  const live = useRef({ scene, dirty });
+  useEffect(() => {
+    live.current = { scene, dirty };
+    onWorkingSceneChange?.(scene, dirty);
+  }, [scene, dirty, onWorkingSceneChange]);
 
   // Keep the draft stored with the section, shortly after each edit and when the editor closes.
   const saveDraftRef = useRef(onDraftChange);
@@ -162,16 +180,12 @@ export function SectionEditor({
     setFuture((f) => f.slice(1));
   };
 
-  const commit = (s: Scene, label: string, newIssues?: string[]) => {
+  /** Adds a version after the newest one, whichever version it was made from. */
+  const commit = (s: Scene, label: string, opts: { issues?: string[]; keepDraft?: boolean } = {}) => {
     const compiled = compileScene(s, { rootClass });
-    const v = makeVersion(compiled, label, newIssues ?? checkSection(compiled, rootClass, section.spec), s);
-    // Saving from an older version drops the versions after it, like undo/redo.
-    const versions = [...section.versions.slice(0, versionIdx + 1), v];
-    pendingDraft.current = null;
-    onChange({ ...section, versions, draft: undefined });
-    setVersionIdx(versions.length - 1);
-    setHistory([]);
-    setFuture([]);
+    const from = versionIdx < section.versions.length - 1 ? ` (from v${versionIdx + 1})` : "";
+    if (!opts.keepDraft) pendingDraft.current = null;
+    onCommit(makeVersion(compiled, label + from, opts.issues ?? checkSection(compiled, rootClass, section.spec), s), { keepDraft: !!opts.keepDraft });
   };
 
   const askClaude = async (text: string, focusNodeId?: string) => {
@@ -192,7 +206,12 @@ export function SectionEditor({
         : focusNodeId
           ? `${findNode(scene, focusNodeId)?.name || focusNodeId}: ${text}`
           : text;
-      commit(res.scene, label, res.issues);
+      // Edits made while waiting: put the change on top of them, or keep them as a draft if both touched the same element.
+      const now = live.current;
+      const edited = now.dirty && now.scene !== scene && now.scene;
+      const merged = edited ? rebasePatch(scene, edited, minimalPatch(scene, res.scene)) : null;
+      if (merged?.ok) commit(merged.scene, label);
+      else commit(res.scene, label, { issues: res.issues, keepDraft: !!merged });
       if (focusNodeId && !findNode(res.scene, focusNodeId)) setSelectedId(null);
       setInstruction("");
     } catch (e) {

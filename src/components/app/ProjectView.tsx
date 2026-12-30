@@ -9,6 +9,7 @@ import { Button, Card } from "../ui";
 import { SectionActions } from "./SectionActions";
 import { reviewBadge } from "@/lib/template/workflow";
 import { Badge } from "../template/ReviewSection";
+import { errorText, LoadFailed } from "./Status";
 import { Shell, Swatches, timeAgo } from "./Shell";
 import { useRole } from "./AuthGate";
 import { ShareDialog } from "./ShareDialog";
@@ -41,6 +42,8 @@ export function ProjectView({ projectId }: { projectId: string }) {
   const folder: Folder = useSearchParams().get("folder") === "pages" ? "pages" : "sections";
   const [project, setProject] = useState<Project | null | undefined>(undefined);
   const [sections, setSections] = useState<Section[]>([]);
+  const [loadError, setLoadError] = useState("");
+  const [error, setError] = useState("");
   const [sharing, setSharing] = useState(false);
   const { workspaces, userId } = useRole();
 
@@ -50,12 +53,13 @@ export function ProjectView({ projectId }: { projectId: string }) {
       if (!live) return;
       setProject(p);
       setSections(s);
-    });
+    }).catch((e) => live && setLoadError(errorText(e)));
     return () => {
       live = false;
     };
   }, [projectId]);
 
+  if (loadError) return <LoadFailed error={loadError} />;
   if (project === undefined) return <Shell>Loading…</Shell>;
   if (!project)
     return (
@@ -66,8 +70,12 @@ export function ProjectView({ projectId }: { projectId: string }) {
 
   const create = async () => {
     const s = newSection(project, `Section ${sections.length + 1}`);
-    await store.saveSection(s);
-    router.push(`/s/${s.id}`);
+    try {
+      await store.saveSection(s);
+      router.push(`/s/${s.id}`);
+    } catch (e) {
+      setError(errorText(e));
+    }
   };
 
   const shown = sections.filter((s) => inFolder(s, folder));
@@ -92,6 +100,11 @@ export function ProjectView({ projectId }: { projectId: string }) {
         </>
       }
     >
+      {error && (
+        <p role="alert" className="mb-4 rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">
+          {error}
+        </p>
+      )}
       <div className="mb-6 flex flex-wrap items-center gap-4">
         <div>
           <h1 className="text-3xl font-bold text-slate-900">{project.name}</h1>

@@ -4,7 +4,7 @@ import { createContext, useContext, useEffect, useState, type FormEvent, type Re
 import { sg, supabase } from "@/lib/supabase";
 import { Logo, Wordmark } from "../ui";
 
-type Access = "loading" | "signed-out" | "no-access" | "ok";
+type Access = "loading" | "signed-out" | "no-access" | "unreachable" | "ok";
 const SessionContext = createContext<Session | null>(null);
 export const useSession = () => useContext(SessionContext);
 
@@ -66,6 +66,8 @@ export function AuthGate({ children }: { children: ReactNode }) {
   const [access, setAccess] = useState<Access>(supabase ? "loading" : "ok");
   const [profile, setProfile] = useState<Profile | null>(supabase ? null : LOCAL);
   const [viewAsUser, setViewAs] = useState(false);
+  /** Goes up on "Try again", to check access once more. */
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     // Read after mount so server and browser render the same first frame.
     const t = setTimeout(() => setViewAs(sessionStorage.getItem(VIEW_KEY) === "1"), 0);
@@ -82,18 +84,41 @@ export function AuthGate({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!supabase) return;
     let cancelled = false;
+    /** The account already let in on this page, and which check is the newest. */
+    let admitted = "";
+    let turn = 0;
     const evaluate = async (s: Session | null) => {
       if (cancelled) return;
+      const mine = ++turn;
       setSession(s);
-      if (!s) return setAccess("signed-out");
-      const [{ data }, prof] = await Promise.all([sg().rpc("is_member"), sg().rpc("my_profile")]);
-      let next: Profile | null = (prof.data as Profile | null) ?? null;
-      if (prof.error) {
-        // Before the roles migration runs there's no my_profile: fall back to the two old roles.
-        const { data: isAdmin } = await sg().rpc("is_admin");
-        next = isAdmin === true ? { ...LOCAL } : { role: "user", is_admin: false, is_maker: false, can_approve: false, workspaces: [] };
+      if (!s) {
+        admitted = "";
+        return setAccess("signed-out");
       }
-      if (cancelled) return;
+      // A failed check says nothing about access: keep the page (and any unsaved work) open, or offer to try again.
+      const unreachable = () => {
+        if (!cancelled && mine === turn && admitted !== s.user.id) setAccess("unreachable");
+      };
+      let member: { data: unknown; error: unknown };
+      let next: Profile | null;
+      try {
+        const [m, prof] = await Promise.all([sg().rpc("is_member"), sg().rpc("my_profile")]);
+        member = m;
+        next = (prof.data as Profile | null) ?? null;
+        if (prof.error) {
+          // Before the roles migration runs there's no my_profile (PGRST202): fall back to the two old roles.
+          if (prof.error.code !== "PGRST202" && prof.error.code !== "42883") return unreachable();
+          const admin = await sg().rpc("is_admin");
+          if (admin.error) return unreachable();
+          next = admin.data === true ? { ...LOCAL } : { role: "user", is_admin: false, is_maker: false, can_approve: false, workspaces: [] };
+        }
+      } catch {
+        return unreachable();
+      }
+      if (member.error) return unreachable();
+      const { data } = member;
+      if (cancelled || mine !== turn) return;
+      admitted = data === true ? s.user.id : "";
       setProfile(next);
       setAccess(data === true ? "ok" : "no-access");
     };
@@ -106,10 +131,25 @@ export function AuthGate({ children }: { children: ReactNode }) {
       cancelled = true;
       sub.subscription.unsubscribe();
     };
-  }, []);
+  }, [attempt]);
 
   if (access === "loading") return <div className="grid min-h-screen place-items-center text-sm text-slate-500">Loading…</div>;
   if (access === "signed-out") return <SignIn />;
+  if (access === "unreachable")
+    return (
+      <Centered title="Can't reach Imagio">
+        <p className="text-sm text-slate-600">Your access couldn&apos;t be checked. Check your connection and try again.</p>
+        <button
+          className="mt-4 text-sm font-medium text-indigo-600 hover:underline"
+          onClick={() => {
+            setAccess("loading");
+            setAttempt((n) => n + 1);
+          }}
+        >
+          Try again
+        </button>
+      </Centered>
+    );
   if (access === "no-access")
     return (
       <Centered title="No access yet">

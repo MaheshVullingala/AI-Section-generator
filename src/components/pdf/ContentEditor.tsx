@@ -1,4 +1,6 @@
 "use client";
+import { useState } from "react";
+import { same } from "@/lib/merge";
 import { blockPreview, type PdfBlock, type PdfDoc } from "@/lib/pdf/types";
 import { Button, Field, Input, Textarea, cx } from "../ui";
 
@@ -21,6 +23,50 @@ const textToRows = (t: string) =>
     .split("\n")
     .filter((l) => l.trim())
     .map((l) => l.split("|").map((c) => c.trim()));
+type Spec = Extract<PdfBlock, { type: "specs" }>["items"][number];
+const specsToText = (items: Spec[]) => items.map((i) => (i.value || !i.label ? `${i.label}: ${i.value}` : i.label)).join("\n");
+const textToSpecs = (t: string): Spec[] =>
+  t
+    .split("\n")
+    .filter((l) => l.trim())
+    .map((l) => {
+      const k = l.indexOf(":");
+      return k < 0 ? { label: l.trim(), value: "" } : { label: l.slice(0, k).trim(), value: l.slice(k + 1).trim() };
+    });
+
+/** The text being typed in a box whose value is parsed: kept exactly as typed, so spaces and new lines aren't cleaned away mid-word. */
+function useRawText<T>(value: T, format: (v: T) => string, parse: (t: string) => T, onChange: (v: T) => void) {
+  const [raw, setRaw] = useState(() => format(value));
+  const [last, setLast] = useState(value);
+  if (value !== last) {
+    setLast(value);
+    // Changed from outside (e.g. the block moved): show the new value.
+    if (!same(parse(raw), value)) setRaw(format(value));
+  }
+  return {
+    value: raw,
+    onChange: (e: { target: { value: string } }) => {
+      setRaw(e.target.value);
+      onChange(parse(e.target.value));
+    },
+  };
+}
+const joinCells = (cells: string[]) => cells.join(" | ");
+const splitCells = (t: string) => t.split("|").map((c) => c.trim());
+function CellsInput({ value, onChange }: { value: string[]; onChange: (v: string[]) => void }) {
+  return <Input {...useRawText(value, joinCells, splitCells, onChange)} />;
+}
+function RowsInput({ value, onChange }: { value: string[][]; onChange: (v: string[][]) => void }) {
+  return <Textarea className="min-h-40 font-mono text-xs" {...useRawText(value, rowsToText, textToRows, onChange)} />;
+}
+function SpecsInput({ value, onChange }: { value: Spec[]; onChange: (v: Spec[]) => void }) {
+  return <Textarea className="min-h-32" {...useRawText(value, specsToText, textToSpecs, onChange)} />;
+}
+const itemsToText = (items: string[]) => items.join("\n");
+const textToItems = (t: string) => t.split("\n").map((l) => l.trim()).filter(Boolean);
+function ItemsInput({ value, onChange }: { value: string[]; onChange: (v: string[]) => void }) {
+  return <Textarea {...useRawText(value, itemsToText, textToItems, onChange)} />;
+}
 
 /**
  * Edits the converted document's text: the title area, and every block in order.
@@ -120,7 +166,7 @@ function BlockFields({ block: b, onChange }: { block: PdfBlock; onChange: (b: Pd
     case "list":
       return (
         <Field label="One item per line">
-          <Textarea value={b.items.join("\n")} onChange={(e) => onChange({ ...b, items: e.target.value.split("\n") })} />
+          <ItemsInput value={b.items} onChange={(items) => onChange({ ...b, items })} />
         </Field>
       );
     case "table":
@@ -128,10 +174,10 @@ function BlockFields({ block: b, onChange }: { block: PdfBlock; onChange: (b: Pd
         <>
           <Input placeholder="Caption (optional)" value={b.caption ?? ""} onChange={(e) => onChange({ ...b, caption: e.target.value })} />
           <Field label="Header row (cells split by |)">
-            <Input value={b.header.join(" | ")} onChange={(e) => onChange({ ...b, header: e.target.value.split("|").map((c) => c.trim()) })} />
+            <CellsInput value={b.header} onChange={(header) => onChange({ ...b, header })} />
           </Field>
           <Field label="Rows: one per line, cells split by |">
-            <Textarea className="min-h-40 font-mono text-xs" value={rowsToText(b.rows)} onChange={(e) => onChange({ ...b, rows: textToRows(e.target.value) })} />
+            <RowsInput value={b.rows} onChange={(rows) => onChange({ ...b, rows })} />
           </Field>
         </>
       );
@@ -140,22 +186,7 @@ function BlockFields({ block: b, onChange }: { block: PdfBlock; onChange: (b: Pd
         <>
           <Input placeholder="Title (optional)" value={b.title ?? ""} onChange={(e) => onChange({ ...b, title: e.target.value })} />
           <Field label="One per line: label: value">
-            <Textarea
-              className="min-h-32"
-              value={b.items.map((i) => `${i.label}: ${i.value}`).join("\n")}
-              onChange={(e) =>
-                onChange({
-                  ...b,
-                  items: e.target.value
-                    .split("\n")
-                    .filter((l) => l.trim())
-                    .map((l) => {
-                      const k = l.indexOf(":");
-                      return k < 0 ? { label: l.trim(), value: "" } : { label: l.slice(0, k).trim(), value: l.slice(k + 1).trim() };
-                    }),
-                })
-              }
-            />
+            <SpecsInput value={b.items} onChange={(items) => onChange({ ...b, items })} />
           </Field>
         </>
       );

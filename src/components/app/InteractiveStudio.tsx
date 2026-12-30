@@ -109,8 +109,12 @@ export function InteractiveStudio() {
   }, []);
 
   // Reopen a saved interactive image (?section=id).
+  const loaded = useRef<string | null>(null);
   useEffect(() => {
-    if (!sectionParam || section?.id === sectionParam) return;
+    if (!sectionParam) loaded.current = null;
+    // Load each opened section once: replacing the picture or saving must not bring the stored one back.
+    if (!sectionParam || loaded.current === sectionParam) return;
+    loaded.current = sectionParam;
     let off = false;
     (async () => {
       setBusy("load");
@@ -121,7 +125,9 @@ export function InteractiveStudio() {
         setSection(s);
         setTitle(s.title);
         setProjectId(s.projectId);
-        setCfg({ ...s.interactive, regions: cleanRegions(s.interactive.regions) });
+        const opened = { ...s.interactive, regions: cleanRegions(s.interactive.regions) };
+        setCfg(opened);
+        setSavedAs({ cfg: opened, title: s.title });
         setLocalUrl(null);
         fileRef.current = null;
       } catch (e) {
@@ -132,8 +138,9 @@ export function InteractiveStudio() {
     })();
     return () => {
       off = true;
+      if (loaded.current === sectionParam) loaded.current = null;
     };
-  }, [sectionParam, section?.id]);
+  }, [sectionParam]);
 
   const project = projects.find((p) => p.id === projectId) ?? null;
   const ds = useMemo(() => project?.designSystem ?? emptyDesignSystem("Default"), [project]);
@@ -143,6 +150,19 @@ export function InteractiveStudio() {
   }, [project]);
 
   const update = useCallback((patch: Partial<InteractiveImage>) => setCfg((c) => (c ? { ...c, ...patch } : c)), []);
+  /** What's on screen now, to tell whether it changed while a save ran. */
+  const shown = useRef({ cfg, title });
+  useEffect(() => {
+    shown.current = { cfg, title };
+  }, [cfg, title]);
+  const [savedAs, setSavedAs] = useState<{ cfg: InteractiveImage; title: string } | null>(null);
+  const unsaved = !!cfg && (savedAs?.cfg !== cfg || savedAs.title !== title);
+  useEffect(() => {
+    if (!unsaved) return;
+    const onLeave = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener("beforeunload", onLeave);
+    return () => window.removeEventListener("beforeunload", onLeave);
+  }, [unsaved]);
   const setRegion = (id: string, patch: Partial<ImageRegion>) =>
     setCfg((c) => (c ? { ...c, regions: c.regions.map((r) => (r.id === id ? { ...r, ...patch } : r)) } : c));
 
@@ -368,12 +388,15 @@ export function InteractiveStudio() {
           ...s.versions,
           { id: uid("v"), ...compiled, instruction: s.versions.length ? "Updated in the Image studio" : "Interactive image from the Image studio", createdAt: Date.now() },
         ],
-        updatedAt: Date.now(),
       };
-      await store.saveSection(next);
-      setSection(next);
-      setCfg(final);
+      const stored = await store.saveSection(next);
+      setSection(stored);
+      // Changes made while it saved stay on screen, and still count as unsaved.
+      const same = shown.current.cfg === cfg;
+      if (same) setCfg(final);
+      setSavedAs({ cfg: same ? final : cfg, title });
       setSaved(next.id);
+      loaded.current = next.id;
       router.replace(`/images?tab=interactive&section=${next.id}`, { scroll: false });
     } catch (e) {
       setError((e as Error).message);
@@ -769,7 +792,7 @@ export function InteractiveStudio() {
             </div>
             {saved && (
               <span className="block text-sm text-emerald-700">
-                Saved.{" "}
+                {unsaved ? "Saved, but you've made changes since." : "Saved."}{" "}
                 <Link href={`/s/${saved}`} className="font-semibold underline">
                   Open the section
                 </Link>{" "}

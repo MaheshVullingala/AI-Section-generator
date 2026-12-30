@@ -219,7 +219,12 @@ export function BrandLibrary() {
           onClose={() => setOpen(null)}
           onUse={async (project) => {
             const s = newSection(project, `Section with ${open.el.name}`);
-            await store.saveSection(s);
+            try {
+              await store.saveSection(s);
+            } catch (e) {
+              alert(e instanceof Error ? e.message : String(e));
+              return;
+            }
             try {
               sessionStorage.setItem(brandStartKey(s.id), JSON.stringify([{ element: open.el.id, motion: open.motion.id }]));
             } catch {

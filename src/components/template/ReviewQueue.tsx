@@ -32,7 +32,7 @@ export function ReviewQueue() {
         <h1 className="text-3xl font-bold text-slate-900">Review</h1>
         <span className="sg-label">{`// ${waiting} waiting · approve designs to publish them as templates`}</span>
       </div>
-      {!data ? (
+      {!data && error ? null : !data ? (
         <p className="sg-label flex items-center gap-2">
           <Waveform className="h-5 w-16" /> Loading…
         </p>
