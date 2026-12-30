@@ -2,7 +2,8 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { store, type Person, type ShareKind } from "@/lib/storage";
 import type { Access, Share } from "@/lib/types";
-import { Button, Select } from "../ui";
+import { createPortal } from "react-dom";
+import { Button, Select, useDialog } from "../ui";
 import { ROLE_LABELS, useRole, type RoleName } from "./AuthGate";
 
 const label = (role: string) => ROLE_LABELS[role as RoleName] ?? role;
@@ -37,11 +38,7 @@ export function ShareDialog({ kind, id, title, ownerEmail, note, onClose }: { ki
     load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [kind, id]);
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  const box = useDialog(onClose);
 
   const taken = new Set([...(shares ?? []).map((s) => s.email), me.toLowerCase(), (ownerEmail ?? "").toLowerCase()]);
   const choices = people.filter((p) => !taken.has(p.email) && (kind === "fill" || p.role !== "user"));
@@ -68,9 +65,9 @@ export function ShareDialog({ kind, id, title, ownerEmail, note, onClose }: { ki
     });
   };
 
-  return (
-    <div className="fixed inset-0 z-50 grid place-items-center bg-slate-950/40 p-4" onClick={onClose}>
-      <div role="dialog" aria-modal="true" aria-labelledby="share-title" className="w-full max-w-lg space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-[var(--f-shadow-lg)]" onClick={(e) => e.stopPropagation()}>
+  return createPortal(
+    <div className="fixed inset-0 z-50 grid place-items-center bg-black/45 p-4" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div ref={box} role="dialog" aria-modal="true" aria-labelledby="share-title" className="w-full max-w-lg space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-[var(--f-shadow-lg)]">
         <div className="flex items-start justify-between gap-3">
           <div>
             <h2 id="share-title" className="text-lg font-semibold text-slate-900">
@@ -78,7 +75,7 @@ export function ShareDialog({ kind, id, title, ownerEmail, note, onClose }: { ki
             </h2>
             <p className="mt-0.5 text-sm text-slate-600">{note ?? (kind === "project" ? "Viewers can open it; editors can change it and its sections." : "Viewers can open it and copy the code; editors can change the content.")}</p>
           </div>
-          <Button variant="ghost" onClick={onClose} aria-label="Close">
+          <Button variant="ghost" onClick={onClose} aria-label="Close sharing">
             Close
           </Button>
         </div>
@@ -142,6 +139,7 @@ export function ShareDialog({ kind, id, title, ownerEmail, note, onClose }: { ki
           </ul>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

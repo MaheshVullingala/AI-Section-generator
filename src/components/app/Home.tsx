@@ -10,6 +10,7 @@ import { reviewBadge } from "@/lib/template/workflow";
 import { Button, Card, Cube, Field, Input, Select, Textarea, Waveform, cx } from "../ui";
 import { SectionActions } from "./SectionActions";
 import { useRole } from "./AuthGate";
+import { errorText } from "./Status";
 import { Shell, Swatches, timeAgo } from "./Shell";
 
 /** Handed from Home to the workspace, which sends it as the first message. */
@@ -150,7 +151,7 @@ export function Home() {
         setSections(s);
         setNow(Date.now());
       })
-      .catch((e) => setError(String(e)));
+      .catch((e) => live && setError(errorText(e)));
     return () => {
       live = false;
     };
@@ -198,18 +199,19 @@ export function Home() {
       await store.saveProject(p);
       router.push(`/p/${p.id}/settings?new=1`);
     } catch (e) {
-      setCreateError(e instanceof Error ? e.message : String(e));
+      setCreateError(errorText(e));
     }
   };
 
   const createBlank = async () => {
+    setError("");
     try {
       const p = await blankProject(newWs);
       const s = newSection(p, "Quick section");
       await store.saveSection(s);
       router.push(`/s/${s.id}`);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(errorText(e));
     }
   };
 
@@ -229,7 +231,7 @@ export function Home() {
       }
       router.push(`/s/${s.id}`);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(errorText(e));
       setStarting(false);
     }
   };
@@ -321,7 +323,7 @@ export function Home() {
       </section>
 
       <div className="mx-auto max-w-[1360px] space-y-10 px-4 py-8 sm:px-6">
-        {error && <p className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
+        {error && <p role="alert" className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
 
         {/* At a glance */}
         {projects !== null && (resume || waiting.length > 0 || sections.length > 0) && (
@@ -463,12 +465,12 @@ export function Home() {
               ))}
             </nav>
           )}
-          {projects === null ? (
+          {projects === null && error ? null : projects === null ? (
             <p className="flex items-center gap-2 text-sm text-slate-500">
               <Waveform className="h-5 w-16" /> Loading projects…
             </p>
           ) : (
-            <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
               {real.map((p) => {
                 const own = recent.filter((s) => s.projectId === p.id && s.versions.length).slice(0, 4);
                 return (

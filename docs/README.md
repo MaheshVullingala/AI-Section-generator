@@ -105,10 +105,14 @@ Codes expire after the number of days set in Admin > Settings (7 by default) and
 of each code is stored. A forgotten password is handled the same way: Admin > Members >
 issue a new code.
 
+After 15 minutes without activity people are signed out (Admin > Settings changes the time). Open
+work is saved first. If something can't be saved, it stays on the page behind the sign-in screen and
+is saved when the same person signs in again.
+
 ## Architecture
 
 ```
- Browser ──HTTPS──> nginx ──> Imagio app (Next.js, port 3100) ──HTTPS──> Anthropic API
+ Browser ──HTTPS──> nginx ──> Imagio app (Next.js, port 3100) ──HTTPS──> JEDAI (AI gateway)
     │                                │
     │                                └──(service role, admin actions only)──┐
     └──HTTPS──> nginx ──> Supabase API gateway (port 8100) ─────────────────┤
@@ -149,6 +153,7 @@ Run-time (server only, in `imagio-app.env`):
 | Variable | What |
 |---|---|
 | `ANTHROPIC_API_KEY` | Key for the AI service |
+| `ANTHROPIC_BASE_URL` | Address of the AI gateway; on the VM, JEDAI's address. Left out, the Anthropic API is used |
 | `SUPABASE_SERVICE_ROLE_KEY` | The `SERVICE_ROLE_KEY` from the Supabase `.env`; used only for admin actions and setup codes |
 
 Optional model and effort overrides are read by the AI module in `src/lib/`; the defaults
@@ -158,7 +163,8 @@ need no setting.
 
 Everything is created by the migrations, run in name order:
 [`20261212000000_imagio_schema.sql`](../supabase/migrations/20261212000000_imagio_schema.sql) (base schema) and
-[`20261216000000_team_roles_workspaces.sql`](../supabase/migrations/20261216000000_team_roles_workspaces.sql) (roles, workspaces, sharing).
+[`20261216000000_team_roles_workspaces.sql`](../supabase/migrations/20261216000000_team_roles_workspaces.sql) (roles, workspaces, sharing) and
+[`20261230000000_access_and_budget_fixes.sql`](../supabase/migrations/20261230000000_access_and_budget_fixes.sql) (tighter access and budget rules, idle sign-out setting).
 The `section_gen` schema must be exposed to the API (`PGRST_DB_SCHEMAS` in the Supabase `.env`).
 
 ### Tables
@@ -172,7 +178,7 @@ sorting, filtering and access rules.
 | `sections` | One section or page: chat messages, latest three options, saved versions of the chosen design (scenes), review state (in `data`) | `id` (also the section's CSS root class), `project_id` → projects (cascade delete), `title`, `data` |
 | `templates` | Approved templates: editable slots, versions, allowed backgrounds and animations | `id`, `title`, `status` (`approved` or `retired`), `project_id`, `data` |
 | `fills` | A user's filled-in copy of a template | `id`, `template_id` → templates, `title`, `data`, `created_by` (owner) |
-| `allowed_emails` | The access list. A person is a member if their email matches a pattern (ILIKE, so `%@cadence.com` works) | `pattern` |
+| `allowed_emails` | The access list. A person is a member if their email matches a pattern (a `%` at the start means anything, so `%@cadence.com` works; elsewhere `%` and `_` are ordinary characters) | `pattern` |
 | `user_roles` | Role, Can approve switch and optional personal monthly allowance per email | `email`, `role` → role_allowances, `can_approve`, `monthly_usd` |
 | `role_allowances` | Monthly allowance per role (`null` = no limit) | `role` (`admin`, `designer`, `developer`, `user`), `monthly_usd`, `description` |
 | `workspaces` | Team workspaces that own projects | `id`, `name` (unique) |
@@ -180,7 +186,7 @@ sorting, filtering and access rules.
 | `project_shares` | A project shared with one person | `project_id` → projects, `email`, `access` (`view`, `edit`) |
 | `fill_shares` | A filled template shared with one person | `fill_id` → fills, `email`, `access` (`view`, `edit`) |
 | `budget_settings` | Single row: team monthly budget and warning thresholds | `team_monthly_usd` (200), `warn_at` ({0.7, 0.9}) |
-| `app_settings` | Single row: who may request access and how long setup codes last | `allowed_domains` ({cadence.com}), `code_valid_days` (7) |
+| `app_settings` | Single row: who may request access, how long setup codes last and when idle people are signed out | `allowed_domains` ({cadence.com}), `code_valid_days` (7), `idle_minutes` (15) |
 | `access_requests` | Sign-up requests from the sign-in page | `email`, `name`, `note`, `status` (`pending`, `approved`, `declined`), `decided_by`, `decided_at` |
 | `setup_codes` | Hashed one-time setup codes; server only | `email`, `code_hash`, `expires_at`, `attempts` |
 | `usage_events` | One row per AI request | `user_id`, `email`, `project_id`, `section_id`, `label`, `model`, `premium`, token counts, `cost_usd`, `cache_savings_usd` |

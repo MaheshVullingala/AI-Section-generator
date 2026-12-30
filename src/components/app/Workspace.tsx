@@ -804,7 +804,7 @@ export function Workspace({ sectionId }: { sectionId: string }) {
       )}
       <div className="f-dots grid min-h-[calc(100vh-4rem)] gap-4 p-3 sm:p-4 lg:grid-cols-[360px_1fr]">
         {/* Chat */}
-        <aside className="f-panel flex max-h-[80vh] flex-col overflow-hidden lg:sticky lg:top-20 lg:h-[calc(100vh-6rem)] lg:max-h-none" aria-label="Chat">
+        <aside className="f-panel flex max-h-[80vh] flex-col overflow-hidden lg:sticky lg:top-[calc(var(--f-header,4rem)+1rem)] lg:h-[calc(100vh-var(--f-header,4rem)-2rem)] lg:max-h-none" aria-label="Chat">
           <div className="flex items-center gap-2.5 border-b border-slate-200 px-4 py-3">
             <Cube size={20} tone={3} />
             <h2 className="font-display text-[15px] font-bold text-slate-900">Imagio</h2>

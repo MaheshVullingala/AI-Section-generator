@@ -1,5 +1,5 @@
 "use client";
-import { useId, type Ref } from "react";
+import { cloneElement, isValidElement, useEffect, useEffectEvent, useId, useRef, useState, type KeyboardEvent, type ReactElement, type Ref } from "react";
 import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode, SelectHTMLAttributes, TextareaHTMLAttributes } from "react";
 
 const cx = (...c: (string | false | undefined)[]) => c.filter(Boolean).join(" ");
@@ -24,13 +24,37 @@ export function Button({
   );
 }
 
-export function Field({ label, help, children }: { label: string; help?: string; children: ReactNode }) {
+/**
+ * A labelled control. The help text sits outside the label, so clicking it does nothing.
+ * `group` is for several controls under one heading (checkboxes, rows of inputs).
+ */
+export function Field({ label, help, group, children }: { label: string; help?: string; group?: boolean; children: ReactNode }) {
+  const id = useId();
+  const helpId = help ? `${id}-help` : undefined;
+  const text = "block text-sm font-medium text-slate-800";
+  const helpText = help && (
+    <p id={helpId} className="text-xs text-slate-500">
+      {help}
+    </p>
+  );
+  if (group)
+    return (
+      <div role="group" aria-labelledby={id} aria-describedby={helpId} className="space-y-1.5">
+        <span id={id} className={text}>
+          {label}
+        </span>
+        {children}
+        {helpText}
+      </div>
+    );
   return (
-    <label className="block space-y-1.5">
-      <span className="text-sm font-medium text-slate-800">{label}</span>
-      {children}
-      {help && <span className="block text-xs text-slate-500">{help}</span>}
-    </label>
+    <div className="space-y-1.5">
+      <label className="block space-y-1.5">
+        <span className={text}>{label}</span>
+        {helpId && isValidElement(children) ? cloneElement(children as ReactElement<{ "aria-describedby"?: string }>, { "aria-describedby": helpId }) : children}
+      </label>
+      {helpText}
+    </div>
   );
 }
 
@@ -38,6 +62,86 @@ const inputCls =
   "w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20";
 
 export const Input = (p: InputHTMLAttributes<HTMLInputElement>) => <input {...p} className={cx(inputCls, p.className)} />;
+
+/**
+ * An input that keeps what's typed to itself and hands it over on Enter or when focus leaves, for
+ * values that aren't valid halfway (a name that must be unique, a number with limits). What `onCommit`
+ * doesn't accept goes back to `value`. `live` says which halfway values can be handed over at once.
+ */
+export function DraftInput({ value, onCommit, live, ...props }: Omit<InputHTMLAttributes<HTMLInputElement>, "value" | "onChange" | "onBlur"> & { value: string; onCommit: (v: string) => void; live?: (v: string) => boolean }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  return (
+    <Input
+      {...props}
+      value={draft ?? value}
+      onChange={(e) => {
+        setDraft(e.target.value);
+        if (live?.(e.target.value)) onCommit(e.target.value);
+      }}
+      onBlur={() => {
+        if (draft !== null && draft !== value) onCommit(draft);
+        setDraft(null);
+      }}
+      onKeyDown={(e: KeyboardEvent<HTMLInputElement>) => {
+        if (e.key === "Enter") e.currentTarget.blur();
+      }}
+    />
+  );
+}
+
+/** A whole number with limits. Left empty it goes back to what it was, or is cleared if `onClear` is given. */
+export function NumberInput({ value, min, max, onCommit, onClear, ...props }: Omit<InputHTMLAttributes<HTMLInputElement>, "value" | "onChange" | "onBlur" | "min" | "max"> & { value?: number; min: number; max: number; onCommit: (n: number) => void; onClear?: () => void }) {
+  return (
+    <DraftInput
+      {...props}
+      type="number"
+      min={min}
+      max={max}
+      value={value === undefined ? "" : String(value)}
+      onCommit={(v) => {
+        const n = Math.round(Number(v));
+        if (!v.trim()) onClear?.();
+        else if (Number.isFinite(n)) onCommit(Math.min(max, Math.max(min, n)));
+      }}
+    />
+  );
+}
+
+const FOCUSABLE = 'a[href],button:not(:disabled),input:not(:disabled),select:not(:disabled),textarea:not(:disabled),summary,[tabindex]:not([tabindex="-1"])';
+
+/**
+ * Keyboard behaviour of an open dialog: focus starts inside, Tab stays inside, Escape closes, and focus
+ * goes back to where it was. Put the returned ref on the dialog's box.
+ */
+export function useDialog(onClose: () => void) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [back] = useState(() => document.activeElement as HTMLElement | null);
+  const close = useEffectEvent(onClose);
+  useEffect(() => {
+    const items = () => [...(ref.current?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? [])].filter((x) => x.tabIndex >= 0 && x.getClientRects().length > 0);
+    if (!ref.current?.contains(document.activeElement)) items()[0]?.focus();
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.defaultPrevented || (e.key !== "Tab" && e.key !== "Escape")) return;
+      const at = document.activeElement;
+      const inside = !!ref.current?.contains(at);
+      // Another dialog on top of this one has the keyboard.
+      if (!inside && at?.closest('[aria-modal="true"]')) return;
+      if (e.key === "Escape") return close();
+      const all = items();
+      if (!all.length) return e.preventDefault();
+      const edge = e.shiftKey ? all[0] : all[all.length - 1];
+      if (inside && at !== edge) return;
+      e.preventDefault();
+      (e.shiftKey ? all[all.length - 1] : all[0]).focus();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      back?.focus?.();
+    };
+  }, [back]);
+  return ref;
+}
 export const Textarea = (p: TextareaHTMLAttributes<HTMLTextAreaElement>) => (
   <textarea {...p} className={cx(inputCls, "min-h-24 font-[inherit]", p.className)} />
 );

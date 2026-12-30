@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { usePathname } from "next/navigation";
 import { cx, Logo, Wordmark } from "../ui";
 import { useRole } from "./AuthGate";
@@ -40,10 +40,19 @@ export function Shell({
   const [menuFor, setMenuFor] = useState<string | null>(null);
   const menuOpen = menuFor === path;
   const tabs = mainTabs(isMaker);
+  // The header is one or two rows tall, so panels that stick below it read its height from --f-header.
+  const header = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const el = header.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => document.documentElement.style.setProperty("--f-header", `${el.offsetHeight}px`));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
   const hasBar = Boolean(crumbs?.length || actions || barStart);
   return (
     <div className="relative flex min-h-screen flex-col">
-      <header className={cx("sticky top-0 z-30", hero ? "f-hero" : "border-b border-slate-200 bg-[color-mix(in_srgb,var(--t-white)_92%,transparent)] backdrop-blur")}>
+      <header ref={header} className={cx("sticky top-0 z-30", hero ? "f-hero" : "border-b border-slate-200 bg-[color-mix(in_srgb,var(--t-white)_92%,transparent)] backdrop-blur")}>
         <div className={cx("relative mx-auto flex flex-wrap items-center gap-x-6 px-4 sm:px-6", !wide && "max-w-[1360px]")}>
           <Link
             href={isMaker ? "/" : "/templates"}

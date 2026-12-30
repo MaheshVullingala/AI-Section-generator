@@ -5,9 +5,9 @@ import type { Breakpoint, DesignSystem, SectionCode } from "@/lib/types";
 import { sortBreakpoints } from "./BreakpointEditor";
 import { cx } from "./ui";
 
-// Reports the document height to the parent so the iframe can size itself.
+// Reports the content height (documentElement.scrollHeight never drops below the frame, so it would only grow) to the parent so the iframe can size itself.
 // The iframe is sandboxed without allow-same-origin, so postMessage is the only channel.
-const HEIGHT_REPORTER = `<script>(function(){var id=window.name;function s(){parent.postMessage({sgFrame:id,height:document.documentElement.scrollHeight},"*")}new ResizeObserver(s).observe(document.documentElement);window.addEventListener("load",s);s();})();</script>`;
+const HEIGHT_REPORTER = `<script>(function(){var id=window.name;function s(){parent.postMessage({sgFrame:id,height:Math.max(document.body.scrollHeight,Math.ceil(document.documentElement.getBoundingClientRect().height))},"*")}var o=new ResizeObserver(s);o.observe(document.documentElement);o.observe(document.body);window.addEventListener("load",s);s();})();</script>`;
 // Tells the app someone is using the preview, so they aren't signed out for being idle (see IdleGuard).
 const ACTIVITY_REPORTER = `<script>(function(){var t=0,at="";["pointerdown","pointermove","keydown","wheel","touchstart"].forEach(function(k){window.addEventListener(k,function(e){if(!e.isTrusted)return;if(k==="pointermove"){var p=e.screenX+","+e.screenY;if(p===at)return;at=p}var n=Date.now();if(n-t<10000)return;t=n;parent.postMessage({sgActive:true},"*")},{passive:true,capture:true})})})();</script>`;
 // Reports errors from the section's own scripts, e.g. a script written for a fixed number of items.

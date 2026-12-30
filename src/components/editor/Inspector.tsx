@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { BEHAVIORS, PARTS, type BehaviorType, type NodeStyle, type PartType, type SceneNode, type StyleProps } from "@/lib/scene/types";
 import type { Breakpoint, DesignSystem } from "@/lib/types";
-import { Button, Field, Input, Select, Spinner, Textarea, cx } from "../ui";
+import { DraftInput, Button, Field, Input, Select, Spinner, Textarea, cx } from "../ui";
 import { BRAND_ELEMENTS } from "@/lib/brand/elements";
 import { brandMotion, motionsFor, validMotion } from "@/lib/brand/motions";
 import { BrandColorPicker } from "./BrandColorPicker";
@@ -62,12 +62,17 @@ function KeyValues({
   onChange,
   keyPlaceholder = "property",
   hide = [],
+  allowEmpty,
 }: {
   values: Record<string, string>;
   onChange: (v: Record<string, string>) => void;
   keyPlaceholder?: string;
   hide?: string[];
+  /** A name on its own is enough (alt="", disabled). */
+  allowEmpty?: boolean;
 }) {
+  // A new row stays here until it's complete: a name without a value isn't kept in the design.
+  const [adding, setAdding] = useState<[string, string] | null>(null);
   const entries = Object.entries(values).filter(([k]) => !hide.includes(k));
   const hidden = Object.fromEntries(Object.entries(values).filter(([k]) => hide.includes(k)));
   const commit = (list: [string, string][]) => onChange({ ...hidden, ...Object.fromEntries(list) });
@@ -75,16 +80,17 @@ function KeyValues({
     <div className="space-y-1.5">
       {entries.map(([k, v], i) => (
         <div key={i} className="flex gap-1.5">
-          <Input
+          <DraftInput
             aria-label="Name"
             value={k}
-            onChange={(e) => commit(entries.map((x, j) => (j === i ? [e.target.value, x[1]] : x)))}
+            onCommit={(name) => name.trim() && !(name.trim() in values) && commit(entries.map((x, j) => (j === i ? [name.trim(), x[1]] : x)))}
             className="w-2/5 px-2 py-1 font-mono text-xs"
           />
-          <Input
+          <DraftInput
             aria-label={`${k} value`}
             value={v}
-            onChange={(e) => commit(entries.map((x, j) => (j === i ? [x[0], e.target.value] : x)))}
+            live={(t) => t !== ""}
+            onCommit={(t) => commit(entries.map((x, j) => (j === i ? [x[0], t] : x)))}
             className="px-2 py-1 font-mono text-xs"
           />
           <button type="button" aria-label={`Remove ${k}`} className="px-1 text-slate-400 hover:text-red-600" onClick={() => commit(entries.filter((_, j) => j !== i))}>
@@ -92,7 +98,28 @@ function KeyValues({
           </button>
         </div>
       ))}
-      <button type="button" className="text-xs font-medium text-indigo-600 hover:underline" onClick={() => commit([...entries, [`${keyPlaceholder}-${entries.length + 1}`, ""]])}>
+      {adding && (
+        <div
+          className="flex gap-1.5"
+          onBlur={(e) => {
+            if (e.currentTarget.contains(e.relatedTarget)) return;
+            const [k, v] = [adding[0].trim(), adding[1].trim()];
+            if (!k && !v) setAdding(null);
+            else if (k && (v || allowEmpty)) {
+              setAdding(null);
+              onChange({ ...values, [k]: v });
+            }
+          }}
+          onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLElement).blur()}
+        >
+          <Input autoFocus aria-label={`New ${keyPlaceholder} name`} placeholder={keyPlaceholder} value={adding[0]} onChange={(e) => setAdding([e.target.value, adding[1]])} className="w-2/5 px-2 py-1 font-mono text-xs" />
+          <Input aria-label={`New ${keyPlaceholder} value`} placeholder="value" value={adding[1]} onChange={(e) => setAdding([adding[0], e.target.value])} className="px-2 py-1 font-mono text-xs" />
+          <button type="button" aria-label={`Cancel new ${keyPlaceholder}`} className="px-1 text-slate-400 hover:text-red-600" onMouseDown={(e) => e.preventDefault()} onClick={() => setAdding(null)}>
+            ×
+          </button>
+        </div>
+      )}
+      <button type="button" className="text-xs font-medium text-indigo-600 hover:underline" onClick={() => setAdding((a) => a ?? ["", ""])}>
         + Add {keyPlaceholder}
       </button>
     </div>
@@ -259,8 +286,8 @@ export function Inspector({
             <Textarea value={node.svg ?? ""} onChange={(e) => onChange({ ...node, svg: e.target.value })} className="min-h-20 font-mono text-xs" />
           </Field>
         )}
-        <Field label="Attributes" help="href, src, alt, aria-label, data-alt (toggle text), data-filter, data-tags…">
-          <KeyValues values={node.attrs ?? {}} onChange={(attrs) => onChange({ ...node, attrs })} keyPlaceholder="attribute" />
+        <Field group label="Attributes" help="href, src, alt, aria-label, data-alt (toggle text), data-filter, data-tags…">
+          <KeyValues key={node.id} allowEmpty values={node.attrs ?? {}} onChange={(attrs) => onChange({ ...node, attrs })} keyPlaceholder="attribute" />
         </Field>
       </Section>
 
@@ -330,8 +357,9 @@ export function Inspector({
             );
           })}
         </div>
-        <Field label="Other properties">
+        <Field group label="Other properties">
           <KeyValues
+            key={`${node.id} ${target.key} ${"width" in target ? target.width : ""}`}
             values={props}
             onChange={(p) => setProps(Object.fromEntries(Object.entries(p).map(([k, v]) => [camel(k), v])))}
             hide={quickKeys}
@@ -352,8 +380,10 @@ export function Inspector({
           </Select>
         </Field>
         {node.behavior && (
-          <Field label="Behavior options">
+          <Field group label="Behavior options">
             <KeyValues
+              key={node.id}
+              allowEmpty
               values={node.behavior.options ?? {}}
               onChange={(options) => onChange({ ...node, behavior: { ...node.behavior!, options } })}
               keyPlaceholder="option"

@@ -1,6 +1,6 @@
 "use client";
 import type { Breakpoint } from "@/lib/types";
-import { Button, Input } from "./ui";
+import { Button, Input, NumberInput } from "./ui";
 
 export function BreakpointEditor({ value, onChange }: { value: Breakpoint[]; onChange: (b: Breakpoint[]) => void }) {
   const update = (i: number, patch: Partial<Breakpoint>) => onChange(value.map((b, j) => (j === i ? { ...b, ...patch } : b)));
@@ -9,13 +9,12 @@ export function BreakpointEditor({ value, onChange }: { value: Breakpoint[]; onC
       {value.map((b, i) => (
         <div key={i} className="flex items-center gap-2">
           <Input aria-label="Breakpoint name" value={b.name} onChange={(e) => update(i, { name: e.target.value })} className="max-w-40" />
-          <Input
+          <NumberInput
             aria-label="Width in pixels"
-            type="number"
             min={240}
             max={3840}
             value={b.width}
-            onChange={(e) => update(i, { width: Number(e.target.value) })}
+            onCommit={(width) => update(i, { width })}
             className="max-w-28"
           />
           <span className="text-sm text-slate-500">px</span>

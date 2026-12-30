@@ -158,7 +158,7 @@ export function Gallery() {
               </p>
             </Card>
           ) : (
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
               {shown.map((t) => (
                 <TemplateCard key={t.id} t={t} busy={busy === t.id} onUse={() => use(t)} maker={role.isMaker} approver={role.canApprove} onStatus={(s) => setStatus(t, s)} used={fills.filter((f) => f.templateId === t.id).length} />
               ))}
@@ -183,7 +183,7 @@ export function Gallery() {
               </Link>
             </Card>
           ) : (
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
               {listed.map((f) => (
                 <FillCard
                   key={f.id}

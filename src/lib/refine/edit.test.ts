@@ -149,7 +149,7 @@ describe("failed edits", () => {
 
 describe("a change to the section's script", () => {
   it("counts as a change and is carried onto a newer version", () => {
-    const before = { ...journeyScene, customJs: "a()" };
+    const before = { ...journeyScene(), customJs: "a()" };
     const after = { ...before, customJs: "b()" };
     const diff = diffScenes(before, after);
     expect(diffSize(diff)).toBe(1);

@@ -106,7 +106,8 @@ app's server uses the service role key only for admin actions (creating accounts
 codes); it never reaches the browser.
 
 ```ini
-ANTHROPIC_API_KEY=sk-ant-...
+ANTHROPIC_API_KEY=<the key JEDAI expects>
+ANTHROPIC_BASE_URL=<JEDAI's address>        # leave out to call the Anthropic API directly
 SUPABASE_SERVICE_ROLE_KEY=<SERVICE_ROLE_KEY from .env>
 ```
 
@@ -183,12 +184,14 @@ sudo nginx -t && sudo systemctl reload nginx
   requests > Approve shows a 6-digit setup code once; send it to them yourself. They choose
   "I have a setup code" and set a password. Admin > Members can also add someone directly,
   change roles, issue a new code (forgotten password) or remove access.
-- **Settings**: Admin > Settings sets which email domains may request access and how long codes last.
+- **Settings**: Admin > Settings sets which email domains may request access, how long codes last and
+  after how many idle minutes people are signed out (15 by default, open work is saved first).
 - **Update the app**: on your PC, run `make-vm-bundle.ps1` again and `scp` the new
   `imagio-vm.tar.gz` to `/tmp/` on the VM. On the VM, replace the app folder and rebuild:
   `rm -rf /opt/imagio/app`, `tar -xzf /tmp/imagio-vm.tar.gz -C /opt/imagio`, step 6 again, then
   `docker compose -p imagio -f docker-compose.yml -f docker-compose.imagio.yml up -d app`.
-  If an update adds a new file under `supabase/migrations/`, run it like step 4 first.
+  If an update adds a new file under `supabase/migrations/`, run that one file like in
+  step 4 first (only the new one, not the whole folder), then `docker restart imagio-rest`.
 - **Backup** (daily cron is a good idea):
   `docker exec imagio-db pg_dump -U postgres -Fc postgres > /opt/imagio/backups/imagio-$(date +%F).dump`
 - **Restart everything after a reboot**: the containers restart on their own (`restart: unless-stopped`).

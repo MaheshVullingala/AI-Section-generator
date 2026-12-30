@@ -9,7 +9,10 @@ self-hosted stack on the VM (see `deploy/vm/README.md`). Both use the same files
    the Can approve switch, team workspaces (Web Design, Web Dev) and sharing of projects and
    filled templates. Existing projects move into Web Design. Run it once in the SQL editor
    (safe to run before the matching app version is deployed).
-3. `copy-from-content-intake.sql`: one-time data copy from the old shared content-intake
+3. `migrations/20261230000000_access_and_budget_fixes.sql`: tighter access and budget rules, and the idle
+   sign-out setting. Run it once in the SQL editor (safe to repeat, and to run before the matching app
+   version is deployed). It deletes nothing.
+4. `copy-from-content-intake.sql`: one-time data copy from the old shared content-intake
    project. Run it in the new project's SQL editor (it pulls the data over with dblink;
    fill in content-intake's Session pooler host, user and password first). On the VM use
    `deploy/vm/copy-data.sh` instead.

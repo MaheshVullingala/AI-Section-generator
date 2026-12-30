@@ -221,8 +221,8 @@ export function TemplateFiller({
   );
 
   return (
-    <div className="grid min-h-[calc(100vh-3.5rem)] lg:grid-cols-[400px_1fr]">
-      <aside className="space-y-5 overflow-y-auto border-slate-200 bg-slate-50/90 p-4 lg:sticky lg:top-14 lg:h-[calc(100vh-3.5rem)] lg:border-r" aria-label="Content">
+    <div className="grid min-h-[calc(100vh-var(--f-header,4rem))] lg:grid-cols-[400px_1fr]">
+      <aside className="space-y-5 overflow-y-auto border-slate-200 bg-slate-50/90 p-4 lg:sticky lg:top-[var(--f-header,4rem)] lg:h-[calc(100vh-var(--f-header,4rem))] lg:border-r" aria-label="Content">
         {top}
         {slots.backgrounds.map((b) => (
           <Block key={b.node} title={b.label}>

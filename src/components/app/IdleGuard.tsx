@@ -93,7 +93,7 @@ export function IdleGuard() {
   };
   return (
     <div
-      className="fixed inset-0 z-[900] grid place-items-center bg-slate-900/50 px-4"
+      className="fixed inset-0 z-[900] grid place-items-center bg-black/55 px-4"
       role="alertdialog"
       aria-modal="true"
       aria-labelledby="idle-title"

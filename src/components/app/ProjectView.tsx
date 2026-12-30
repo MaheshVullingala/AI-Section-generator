@@ -144,7 +144,7 @@ export function ProjectView({ projectId }: { projectId: string }) {
           {folder === "sections" && !viewOnly && <Button onClick={create}>Create a section</Button>}
         </Card>
       ) : (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {shown.map((s) => {
             const v = s.versions[s.versions.length - 1];
             return (

@@ -116,7 +116,7 @@ export function BrandLibrary() {
         </p>
       </div>
 
-      <div className="sticky top-14 z-10 mb-6 flex flex-wrap items-start gap-x-6 gap-y-3 rounded-2xl border border-slate-200 bg-white/95 p-4 backdrop-blur">
+      <div className="sticky top-[calc(var(--f-header,4rem)+0.5rem)] z-10 mb-6 flex flex-wrap items-start gap-x-6 gap-y-3 rounded-2xl border border-slate-200 bg-white/95 p-4 backdrop-blur">
         <label className="space-y-1 text-xs font-medium text-slate-700">
           <span className="block">Colours from</span>
           <Select
@@ -178,7 +178,7 @@ export function BrandLibrary() {
               </h2>
               <p className="max-w-3xl text-sm text-slate-600">{el.description}</p>
             </div>
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
               {motions.map((m) => {
                 const k = favKey(el.id, m.id);
                 const fav = favs.includes(k);

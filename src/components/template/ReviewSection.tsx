@@ -20,7 +20,7 @@ import { useRole } from "../app/AuthGate";
 import { Shell, timeAgo } from "../app/Shell";
 import { errorText, LoadFailed, SaveFailed, SaveNote } from "../app/Status";
 import { Preview } from "../Preview";
-import { Button, Card, Input, Spinner, Textarea, cx } from "../ui";
+import { Button, Card, Input, Spinner, Textarea, cx, NumberInput } from "../ui";
 import { TemplateFiller } from "./TemplateFiller";
 
 const TONES = {
@@ -28,7 +28,7 @@ const TONES = {
   red: "bg-red-100 text-red-700",
   green: "bg-emerald-100 text-emerald-800",
   slate: "bg-slate-100 text-slate-700",
-  blue: "bg-sky-100 text-sky-800",
+  blue: "bg-indigo-100 text-indigo-800",
 };
 export function Badge({ label, tone }: { label: string; tone: keyof typeof TONES }) {
   return <span className={cx("rounded-full px-2.5 py-0.5 text-xs font-medium", TONES[tone])}>{label}</span>;
@@ -547,7 +547,7 @@ function FieldsCard({ scene, slots, onSlots, selected, onSelect }: { scene: Scen
               <div className="mt-1.5 flex items-center gap-3 pl-1 text-[11px] text-slate-600">
                 <label className="flex items-center gap-1">
                   Max
-                  <input type="number" min={1} max={5000} value={f.maxChars ?? ""} onChange={(e) => set(fieldKey(f), { maxChars: e.target.value ? Number(e.target.value) : undefined })} className="w-16 rounded border border-slate-300 px-1 py-0.5" />
+                  <NumberInput min={1} max={5000} value={f.maxChars} onCommit={(maxChars) => set(fieldKey(f), { maxChars })} onClear={() => set(fieldKey(f), { maxChars: undefined })} className="w-20 px-1.5 py-0.5 text-xs" />
                   chars
                 </label>
                 {f.kind === "text" && (
@@ -595,11 +595,11 @@ function GroupsCard({ scene, slots, onSlots, onSelect }: { scene: Scene; slots: 
               </label>
               <label className="flex items-center gap-1">
                 Min
-                <input type="number" min={0} max={24} value={g.min} onChange={(e) => set(g.id, { min: Number(e.target.value) })} className="w-12 rounded border border-slate-300 px-1 py-0.5" />
+                <NumberInput min={0} max={g.max} value={g.min} onCommit={(min) => set(g.id, { min })} className="w-14 px-1.5 py-0.5 text-xs" />
               </label>
               <label className="flex items-center gap-1">
                 Max
-                <input type="number" min={1} max={24} value={g.max} onChange={(e) => set(g.id, { max: Number(e.target.value) })} className="w-12 rounded border border-slate-300 px-1 py-0.5" />
+                <NumberInput min={Math.max(1, g.min)} max={24} value={g.max} onCommit={(max) => set(g.id, { max })} className="w-14 px-1.5 py-0.5 text-xs" />
               </label>
             </div>
             <p className="text-[11px] text-slate-500">
