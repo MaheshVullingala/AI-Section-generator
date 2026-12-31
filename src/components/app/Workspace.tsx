@@ -824,6 +824,14 @@ export function Workspace({ sectionId }: { sectionId: string }) {
                     </button>
                   ))}
                 </div>
+                {project.kind === "project" && project.access !== "view" && !hasDesign && !busy && (
+                  <p className="text-sm text-slate-600">
+                    Have a diagram to turn into a section?{" "}
+                    <Link href={`/p/${project.id}/kit?section=${section.id}`} className="font-semibold text-indigo-600 underline underline-offset-2">
+                      Use the design kit
+                    </Link>
+                  </p>
+                )}
               </div>
             )}
             {section.messages.map((m, i) => (

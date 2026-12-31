@@ -1,12 +1,13 @@
 "use client";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { fileToDataUrl } from "@/lib/images";
 import { cleanRegions } from "@/lib/interactive/types";
 import { EXAMPLE_CONTENT } from "@/lib/kit/content";
 import { buildDiagram, SAMPLE_DIAGRAM, starterDiagram, type FoundParts } from "@/lib/kit/diagram";
 import { diagramScene } from "@/lib/kit/scene";
+import { isUntouched, kitTitle } from "@/lib/kit/target";
 import type { Diagram } from "@/lib/kit/types";
 import { compileScene } from "@/lib/scene/compile";
 import { newSection, store } from "@/lib/storage";
@@ -41,9 +42,11 @@ async function findParts(image: string, content: string, signal: AbortSignal): P
   return { regions: cleanRegions(data.regions), wide: size.w >= size.h, heading: str(data.heading), intro: str(data.intro) };
 }
 
-/** Chip kit: pick a section type, add an image and text, check the result, save it as a section. */
+/** Design kit: pick a section type, add an image and text, check the result, save it as a section. */
 export function KitStudio({ projectId }: { projectId: string }) {
   const router = useRouter();
+  /** Opened from a new, still empty section: the result goes into that one. */
+  const into = useSearchParams().get("section");
   const [project, setProject] = useState<Project | null | undefined>(undefined);
   const [step, setStep] = useState<"pick" | "content" | "check">("pick");
   const [image, setImage] = useState<{ name: string; url: string } | null>(null);
@@ -57,6 +60,7 @@ export function KitStudio({ projectId }: { projectId: string }) {
   const request = useRef<AbortController | null>(null);
   /** The new section, kept for another try when a save fails, so trying again never makes a second one. */
   const made = useRef<Section | null>(null);
+  const versionId = useRef("");
 
   useEffect(() => {
     let live = true;
@@ -82,6 +86,7 @@ export function KitStudio({ projectId }: { projectId: string }) {
       if (!done.current) return;
       done.current = false;
       made.current = null;
+      versionId.current = "";
       setDiagram(null);
       setImage(null);
       setContent("");
@@ -115,12 +120,20 @@ export function KitStudio({ projectId }: { projectId: string }) {
     if (!diagram || !project || !ds) return;
     setBusy("save");
     setError("");
+    versionId.current ||= uid("v");
     try {
-      const s = (made.current ??= newSection(project, ""));
+      // Checked on every try: someone may have worked in the section since.
+      const target = into ? await store.getSection(into) : null;
+      if (target?.versions.some((v) => v.id === versionId.current)) {
+        // The last try was stored after all; only its answer got lost.
+        done.current = true;
+        return router.push(`/s/${target.id}`);
+      }
+      const s = isUntouched(target, project.id) ? target : (made.current ??= newSection(project, ""));
       const scene = diagramScene(diagram, ds);
       const next: Section = {
         ...s,
-        title: diagram.heading.trim().slice(0, 80) || "Block diagram",
+        title: kitTitle(s.title, diagram.heading),
         spec: { ...s.spec, sectionType: "Block diagram" },
         messages: [
           {
@@ -130,7 +143,7 @@ export function KitStudio({ projectId }: { projectId: string }) {
             createdAt: Date.now(),
           },
         ],
-        versions: [{ id: uid("v"), scene, ...compileScene(scene, { rootClass: s.id }), instruction: "Made with the chip kit: block diagram", createdAt: Date.now() }],
+        versions: [{ id: versionId.current, scene, ...compileScene(scene, { rootClass: s.id }), instruction: "Made with the design kit: block diagram", createdAt: Date.now() }],
       };
       await whileBusy(store.saveSection(next));
       done.current = true;
@@ -156,7 +169,7 @@ export function KitStudio({ projectId }: { projectId: string }) {
   const back = `/p/${project.id}`;
   if (project.access === "view")
     return (
-      <Shell crumbs={[{ label: project.name, href: back }, { label: "Chip kit" }]}>
+      <Shell crumbs={[{ label: project.name, href: back }, { label: "Design kit" }]}>
         <p className="rounded-md bg-amber-50 px-4 py-3 text-sm text-amber-900">You can view this project, but not add sections to it. Ask its owner for edit access.</p>
       </Shell>
     );
@@ -226,7 +239,7 @@ export function KitStudio({ projectId }: { projectId: string }) {
   );
 
   return (
-    <Shell crumbs={[{ label: project.name, href: back }, { label: "Chip kit" }]}>
+    <Shell crumbs={[{ label: project.name, href: back }, { label: "Design kit" }]}>
       {step === "pick" && (
         <div className="space-y-6">
           <div>
