@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { blankProject, newSection, store } from "@/lib/storage";
 import type { Project, Section } from "@/lib/types";
 import { reviewBadge } from "@/lib/template/workflow";
+import { VisualToggle } from "../kit/VisualPicker";
 import { Button, Card, Cube, Waveform, cx } from "../ui";
 import { NewProjectForm, NewProjectTile, ProjectCard, SectionThumb, SpaceTabs, useProjectSpaces } from "./ProjectGrid";
 import { SectionActions } from "./SectionActions";
@@ -14,6 +15,8 @@ import { Shell, Swatches, timeAgo } from "./Shell";
 
 /** Handed from Home to the workspace, which sends it as the first message. */
 export const promptStartKey = (sectionId: string) => `forma:prompt-start:${sectionId}`;
+/** Set when "Interactive visual" was ticked on Home: the workspace opens on the examples and waits with the prompt. */
+export const visualStartKey = (sectionId: string) => `forma:visual-start:${sectionId}`;
 
 const CHIPS: { label: string; text: string }[] = [
   { label: "Hero", text: "A hero for " },
@@ -109,6 +112,7 @@ export function Home() {
   const [space, setSpace] = useState("all");
   const [error, setError] = useState("");
   const [brief, setBrief] = useState("");
+  const [visual, setVisual] = useState(false);
   const [target, setTarget] = useState("");
   const [starting, setStarting] = useState(false);
   /** Read in the browser only, so the server render never depends on the clock. */
@@ -167,14 +171,15 @@ export function Home() {
   /** Starts a section in the chosen project and hands the brief to the workspace to send. */
   const generate = async () => {
     const text = brief.trim();
-    if (!text || starting) return;
+    if ((!text && !visual) || starting) return;
     setStarting(true);
     try {
       const p = chosen ?? (await blankProject(newWs));
       const s = newSection(p, p.kind === "blank" ? "Quick section" : "Untitled section");
       await store.saveSection(s);
       try {
-        sessionStorage.setItem(promptStartKey(s.id), text);
+        if (text) sessionStorage.setItem(promptStartKey(s.id), text);
+        if (visual) sessionStorage.setItem(visualStartKey(s.id), "1");
       } catch {
         /* the workspace opens with an empty composer instead */
       }
@@ -238,6 +243,9 @@ export function Home() {
                   </button>
                 ))}
               </div>
+              <div className="mb-3">
+                <VisualToggle checked={visual} onChange={setVisual} />
+              </div>
               <div className="flex flex-wrap items-center gap-3 border-t border-slate-200 pt-3">
                 <label className="flex min-w-0 items-center gap-2 text-[13px] font-medium text-slate-600">
                   {chosen ? <Swatches colors={chosen.designSystem.colors} max={4} /> : null}
@@ -255,13 +263,13 @@ export function Home() {
                     <option value="quick">Default design system</option>
                   </select>
                 </label>
-                <span className="ml-auto hidden text-[13px] text-slate-500 sm:inline">3 designs · about 1 to 3 min</span>
+                <span className="ml-auto hidden text-[13px] text-slate-500 sm:inline">{visual ? "Next: see an example" : "3 designs · about 1 to 3 min"}</span>
                 <button
                   type="submit"
-                  disabled={!brief.trim() || starting}
+                  disabled={(!brief.trim() && !visual) || starting}
                   className="f-spark h-11 rounded-xl px-6 font-display text-[15px] font-bold shadow-[0_8px_20px_-8px_var(--f-g2)] transition disabled:cursor-not-allowed disabled:opacity-60 sm:ml-0"
                 >
-                  {starting ? "Starting…" : "Generate"}
+                  {starting ? "Starting…" : visual ? "Continue" : "Generate"}
                 </button>
               </div>
             </form>

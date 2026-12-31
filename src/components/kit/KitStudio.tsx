@@ -1,14 +1,15 @@
 "use client";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { fileToDataUrl } from "@/lib/images";
 import { cleanRegions } from "@/lib/interactive/types";
 import { EXAMPLE_CONTENT } from "@/lib/kit/content";
-import { buildDiagram, SAMPLE_DIAGRAM, starterDiagram, type FoundParts } from "@/lib/kit/diagram";
+import { buildDiagram, starterDiagram, type FoundParts } from "@/lib/kit/diagram";
 import { diagramScene } from "@/lib/kit/scene";
 import { isUntouched, kitTitle } from "@/lib/kit/target";
 import type { Diagram } from "@/lib/kit/types";
+import { takeStart, type VisualStart } from "@/lib/kit/visual";
 import { compileScene } from "@/lib/scene/compile";
 import { newSection, store } from "@/lib/storage";
 import { authHeaders } from "@/lib/supabase";
@@ -17,7 +18,7 @@ import { DEFAULT_BREAKPOINTS, uid } from "@/lib/tokens";
 import type { Project, Section } from "@/lib/types";
 import { Shell } from "../app/Shell";
 import { Preview } from "../Preview";
-import { Button, Card, Field, Spinner, Textarea } from "../ui";
+import { Button, Field, Spinner, Textarea } from "../ui";
 import { DiagramForm } from "./DiagramForm";
 
 const PREVIEW_CLASS = "sg-kit-preview";
@@ -42,15 +43,20 @@ async function findParts(image: string, content: string, signal: AbortSignal): P
   return { regions: cleanRegions(data.regions), wide: size.w >= size.h, heading: str(data.heading), intro: str(data.intro) };
 }
 
-/** Design kit: pick a section type, add an image and text, check the result, save it as a section. */
+/**
+ * Makes a block diagram section: add an image and text, check the result, save it. A new section's
+ * "Interactive visual" checkbox opens it with both filled in, and it starts right away.
+ */
 export function KitStudio({ projectId }: { projectId: string }) {
   const router = useRouter();
   /** Opened from a new, still empty section: the result goes into that one. */
   const into = useSearchParams().get("section");
   const [project, setProject] = useState<Project | null | undefined>(undefined);
-  const [step, setStep] = useState<"pick" | "content" | "check">("pick");
+  const [step, setStep] = useState<"content" | "check">("content");
   const [image, setImage] = useState<{ name: string; url: string } | null>(null);
   const [content, setContent] = useState("");
+  /** What the person asked for in the section's chat, kept as its first message. */
+  const [prompt, setPrompt] = useState("");
   const [diagram, setDiagram] = useState<Diagram | null>(null);
   const [unplaced, setUnplaced] = useState<string[]>([]);
   const [notice, setNotice] = useState("");
@@ -90,9 +96,10 @@ export function KitStudio({ projectId }: { projectId: string }) {
       setDiagram(null);
       setImage(null);
       setContent("");
+      setPrompt("");
       setUnplaced([]);
       setNotice("");
-      setStep("pick");
+      setStep("content");
     },
     [],
   );
@@ -113,7 +120,6 @@ export function KitStudio({ projectId }: { projectId: string }) {
 
   const ds = project?.designSystem;
   const breakpoints = ds?.breakpoints.length ? ds.breakpoints : DEFAULT_BREAKPOINTS;
-  const sample = useMemo(() => (ds ? compileScene(diagramScene(SAMPLE_DIAGRAM, ds), { rootClass: PREVIEW_CLASS }) : null), [ds]);
   const code = useMemo(() => (ds && diagram ? compileScene(diagramScene(diagram, ds), { rootClass: PREVIEW_CLASS }) : null), [ds, diagram]);
 
   async function save() {
@@ -136,6 +142,7 @@ export function KitStudio({ projectId }: { projectId: string }) {
         title: kitTitle(s.title, diagram.heading),
         spec: { ...s.spec, sectionType: "Block diagram" },
         messages: [
+          ...(prompt ? [{ id: uid("m"), role: "user" as const, text: prompt, createdAt: Date.now() }] : []),
           {
             id: uid("m"),
             role: "assistant",
@@ -143,7 +150,7 @@ export function KitStudio({ projectId }: { projectId: string }) {
             createdAt: Date.now(),
           },
         ],
-        versions: [{ id: versionId.current, scene, ...compileScene(scene, { rootClass: s.id }), instruction: "Made with the design kit: block diagram", createdAt: Date.now() }],
+        versions: [{ id: versionId.current, scene, ...compileScene(scene, { rootClass: s.id }), instruction: "Interactive visual: block diagram", createdAt: Date.now() }],
       };
       await whileBusy(store.saveSection(next));
       done.current = true;
@@ -153,6 +160,59 @@ export function KitStudio({ projectId }: { projectId: string }) {
       setBusy(null);
     }
   }
+
+  const mayReplace = () => !diagram || window.confirm("This replaces the diagram you have now, including your corrections. Continue?");
+
+  /** Builds the diagram from what's on the page, or from what a new section's chat handed over. */
+  const generate = async (from?: Extract<VisualStart, { kind: "diagram" }>) => {
+    if (!mayReplace()) return;
+    const given = from ?? { image, content, prompt };
+    if (from) {
+      setImage(from.image);
+      setContent(from.content);
+      setPrompt(from.prompt);
+      setDiagram(null);
+      made.current = null;
+      versionId.current = "";
+      setStep("content");
+    }
+    setError("");
+    setNotice("");
+    setBusy("generate");
+    const ctl = new AbortController();
+    request.current = ctl;
+    let found: FoundParts | undefined;
+    let problem = "";
+    try {
+      if (given.image) found = await whileBusy(findParts(given.image.url, given.content || given.prompt, ctl.signal));
+    } catch (e) {
+      problem = (e as Error).message;
+    }
+    // Left the page or pressed Cancel: a late answer must not change anything.
+    if (ctl.signal.aborted) return;
+    setBusy(null);
+    const built = buildDiagram(given.content, found);
+    if (!built) {
+      setError(problem || (given.image ? "Imagio couldn't find separate boxes in this image. List them in the text box, or start from an empty diagram." : "List at least two boxes, one per line. The example shows how."));
+      return;
+    }
+    if (problem) setNotice(`The image couldn't be read (${problem}), so this uses your text only.`);
+    setDiagram(built.diagram);
+    setUnplaced(built.unplaced);
+    setStep("check");
+  };
+
+  const startFromChat = useEffectEvent(() => {
+    const start = takeStart("diagram", into);
+    if (start) void generate(start);
+  });
+  const ready = !!project && project.access !== "view";
+  useEffect(() => {
+    if (!ready) return;
+    // After this pass: in development React runs effects twice, and the first run's cleanup stops the request.
+    const t = setTimeout(startFromChat, 0);
+    return () => clearTimeout(t);
+  }, [ready, into]);
 
   if (project === undefined) return <Shell>Loading…</Shell>;
   if (!project || !ds)
@@ -166,10 +226,11 @@ export function KitStudio({ projectId }: { projectId: string }) {
         </p>
       </Shell>
     );
-  const back = `/p/${project.id}`;
+  // Quick sections has no page of its own.
+  const place = project.kind === "blank" ? { label: "Quick sections" } : { label: project.name, href: `/p/${project.id}` };
   if (project.access === "view")
     return (
-      <Shell crumbs={[{ label: project.name, href: back }, { label: "Design kit" }]}>
+      <Shell crumbs={[place, { label: "Interactive visual" }]}>
         <p className="rounded-md bg-amber-50 px-4 py-3 text-sm text-amber-900">You can view this project, but not add sections to it. Ask its owner for edit access.</p>
       </Shell>
     );
@@ -186,36 +247,6 @@ export function KitStudio({ projectId }: { projectId: string }) {
     } finally {
       setBusy(null);
     }
-  };
-
-  const mayReplace = () => !diagram || window.confirm("This replaces the diagram you have now, including your corrections. Continue?");
-
-  const generate = async () => {
-    if (!mayReplace()) return;
-    setError("");
-    setNotice("");
-    setBusy("generate");
-    const ctl = new AbortController();
-    request.current = ctl;
-    let found: FoundParts | undefined;
-    let problem = "";
-    try {
-      if (image) found = await whileBusy(findParts(image.url, content, ctl.signal));
-    } catch (e) {
-      problem = (e as Error).message;
-    }
-    // Left the page or pressed Cancel: a late answer must not change anything.
-    if (ctl.signal.aborted) return;
-    setBusy(null);
-    const built = buildDiagram(content, found);
-    if (!built) {
-      setError(problem || (image ? "Imagio couldn't find separate boxes in this image. List them in the text box, or start from an empty diagram." : "List at least two boxes, one per line. The example shows how."));
-      return;
-    }
-    if (problem) setNotice(`The image couldn't be read (${problem}), so this uses your text only.`);
-    setDiagram(built.diagram);
-    setUnplaced(built.unplaced);
-    setStep("check");
   };
 
   const cancel = () => {
@@ -239,54 +270,7 @@ export function KitStudio({ projectId }: { projectId: string }) {
   );
 
   return (
-    <Shell crumbs={[{ label: project.name, href: back }, { label: "Design kit" }]}>
-      {step === "pick" && (
-        <div className="space-y-6">
-          <div>
-            <h1 className="text-3xl font-bold text-slate-900">Choose a section type</h1>
-            <p className="mt-2 max-w-2xl text-slate-600">Add your image and text next. Imagio puts them into a ready-made interactive layout in this project&apos;s colours and fonts.</p>
-          </div>
-          <div className="grid gap-5 lg:grid-cols-2">
-            <Card className="flex flex-col gap-4">
-              <div className="pointer-events-none h-64 overflow-hidden rounded-xl border border-slate-200 bg-white" aria-hidden inert>
-                {sample && <Preview code={sample} designSystem={ds} rootClass={PREVIEW_CLASS} breakpoints={breakpoints} compact />}
-              </div>
-              <div className="flex-1">
-                <h2 className="font-display text-lg font-bold text-slate-900">Block diagram</h2>
-                <p className="mt-1 text-sm text-slate-600">For flat diagrams with boxes and arrows. Visitors click a box to light up what it builds on and what it feeds into.</p>
-              </div>
-              <Button className="self-start" onClick={() => setStep("content")}>
-                Use block diagram
-              </Button>
-            </Card>
-            <Card className="flex flex-col gap-4">
-              <div className="grid h-64 place-items-center rounded-xl border border-slate-200 bg-slate-50" aria-hidden>
-                <svg viewBox="0 0 240 150" className="h-44 text-slate-400" fill="none" stroke="currentColor" strokeWidth="2">
-                  <rect x="10" y="10" width="220" height="130" rx="6" />
-                  <path d="M10 112l58-50 44 38 34-26 84 58" />
-                  <circle cx="176" cy="44" r="13" />
-                  <g fill="var(--f-ink)" stroke="none">
-                    <circle cx="68" cy="66" r="7" />
-                    <circle cx="112" cy="102" r="7" />
-                    <circle cx="176" cy="44" r="7" />
-                  </g>
-                </svg>
-              </div>
-              <div className="flex-1">
-                <h2 className="font-display text-lg font-bold text-slate-900">Interactive image</h2>
-                <p className="mt-1 text-sm text-slate-600">For photos, renders and screenshots. The picture stays as it is, and its parts light up with details. Opens in the Image studio.</p>
-              </div>
-              <Link
-                href="/images?tab=interactive"
-                className="self-start rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-semibold text-slate-900 hover:border-slate-400 hover:bg-slate-50"
-              >
-                Open Image studio
-              </Link>
-            </Card>
-          </div>
-        </div>
-      )}
-
+    <Shell crumbs={[place, { label: "Interactive visual" }]}>
       {step === "content" && (
         <div className="mx-auto max-w-4xl space-y-6">
           <div>
@@ -347,7 +331,7 @@ export function KitStudio({ projectId }: { projectId: string }) {
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-3">
-            <Button onClick={generate} disabled={!!busy || (!image && !content.trim())}>
+            <Button onClick={() => generate()} disabled={!!busy || (!image && !content.trim())}>
               {busy === "generate" && <Spinner />}
               {busy === "generate" ? (image ? "Reading your image…" : "Generating…") : "Generate section"}
             </Button>
@@ -365,7 +349,7 @@ export function KitStudio({ projectId }: { projectId: string }) {
                 <Button variant="secondary" onClick={startEmpty} disabled={!!busy}>
                   Start from an empty diagram
                 </Button>
-                <Button variant="ghost" onClick={() => setStep("pick")} disabled={!!busy}>
+                <Button variant="ghost" onClick={() => router.push(into ? `/s/${into}` : (place.href ?? "/"))} disabled={!!busy}>
                   Back
                 </Button>
               </>

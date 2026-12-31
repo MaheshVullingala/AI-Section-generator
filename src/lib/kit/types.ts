@@ -1,5 +1,5 @@
 /**
- * Design kit: ready-made interactive section types. People pick one, add an image and
+ * Block diagrams, one kind of interactive visual. People add an image and
  * their text, and Imagio fills a fixed, tested layout. The result is a normal scene,
  * so the visual editor, chat changes, review and templates all work on it.
  */

@@ -30,7 +30,7 @@ For setting it up (settings, database, sign-in, AI, storage, commands, ports), s
 | Templates `/templates` | everyone | Gallery of approved templates. |
 | Fill `/f/[id]` | everyone | Fill a template with your own text, images, links and items; layout and styles stay locked. Export or copy the code. |
 | PDF to HTML `/pdf` | design team | Convert a PDF (for example a datasheet) into an on-brand web page using a template. |
-| Design kit `/p/<project>/kit` | design team | Pick a ready-made section type, add an image and text, check the result, save it as a normal section. Opens from the project page or a new, empty section. **Block diagram** turns a flat diagram into live boxes and arrows. |
+| Interactive visual `/p/<project>/kit` | design team | Tick **Interactive visual** under the prompt of a new section (or on Home) to see a live example of each kind. Imagio suggests one from the words in the prompt. **Block diagram** turns a picture of a flat diagram, or a list of boxes, into live boxes and arrows, which you check on this page before saving. **Interactive image** opens the Image studio with the picture and saves into the same section. |
 | Image studio `/images` | design team | **Thumbnails**: make video thumbnails (including from a Vidyard ID). **Interactive images**: upload a picture, let Imagio find its parts and turn them into hotspots with effects. **Upscale**: make a small picture 2x or 4x larger; Interactive images offers it too when a picture is under 1200 px. |
 | Brand library `/brand` | design team | Preview the brand elements (cube cluster, arrow field, hex corner) and their motions; recolour and favourite them. |
 | Usage `/usage` | everyone | Your AI spend this month. Admins also see the team budget, people, requests for more and spend by job and model. |
@@ -258,7 +258,7 @@ src/lib/scene/           scene types, compiler, runtime, validation, editor oper
 src/lib/server/          design generation, refinement, member and admin checks, usage
 src/lib/template/        template types, slot drafting, applying content, review workflow
 src/lib/brand/           brand elements, motions and colours
-src/lib/kit/                 design kit: read the text, build the block diagram, lay it out as a scene
+src/lib/kit/                 interactive visuals: suggest a kind, read the text, build the block diagram, lay it out as a scene
 src/lib/pdf/, interactive/, thumbs/   PDF to HTML, interactive images, thumbnails
 src/lib/storage.ts       reads and writes projects, sections, templates and fills
 src/lib/prompts.ts       AI instructions and prompt builders

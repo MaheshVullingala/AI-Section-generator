@@ -7,6 +7,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useAutosave } from "@/lib/autosave";
 import { whileBusy } from "@/lib/unsaved";
 import { extractLinks, fileToDataUrl } from "@/lib/images";
+import { dataUrlToFile } from "@/lib/interactive/fill";
+import { isUntouched } from "@/lib/kit/target";
+import { diagramText, handOver, missingFor, suggestVisual, type VisualKind } from "@/lib/kit/visual";
 import { compileScene } from "@/lib/scene/compile";
 import { findNode } from "@/lib/scene/ops";
 import type { Scene } from "@/lib/scene/types";
@@ -22,10 +25,11 @@ import { BRAND_ELEMENTS, brandElement } from "@/lib/brand/elements";
 import { brandMotion, motionsFor } from "@/lib/brand/motions";
 import { BrandThumb } from "../BrandThumb";
 import { makeVersion, SectionEditor } from "../editor/SectionEditor";
+import { VisualPicker, VisualToggle } from "../kit/VisualPicker";
 import { Preview } from "../Preview";
 import { Button, Card, Cube, Waveform, cx } from "../ui";
 import { brandStartKey } from "./BrandLibrary";
-import { promptStartKey } from "./Home";
+import { promptStartKey, visualStartKey } from "./Home";
 import { reviewBadge, submitForReview } from "@/lib/template/workflow";
 import { Badge } from "../template/ReviewSection";
 import { useRole, useSession } from "./AuthGate";
@@ -54,6 +58,15 @@ type ChatResponse =
       model: string;
       usage: EditMeta["usage"];
     };
+
+/** The files behind images in the composer, for uses that need more than the small copy the chat sends. */
+const originals = new WeakMap<ChatImage, File>();
+
+const VISUAL_STARTERS = [
+  { label: "A block diagram of how our IP becomes silicon" },
+  { label: "A photo of our chip package with each layer explained" },
+  { label: "A list of boxes, grouped by stage", text: "Foundations\n- Protocol IP\n- Compute IP\nIntegration\n- Software\n- System IP" },
+];
 
 const STARTERS = [
   "A pricing section with 3 plans and a monthly/yearly toggle",
@@ -313,6 +326,13 @@ export function Workspace({ sectionId }: { sectionId: string }) {
   const [images, setImages] = useState<ChatImage[]>([]);
   const [brand, setBrand] = useState<BrandPick[]>([]);
   const [pickerOpen, setPickerOpen] = useState(false);
+  /** "Interactive visual" is ticked: Generate makes a block diagram or an interactive image instead of 3 designs. */
+  const [visual, setVisual] = useState(false);
+  /** The kind the person picked themselves; until then Imagio's suggestion counts. */
+  const [visualPick, setVisualPick] = useState<VisualKind | null>(null);
+  /** Generate was pressed, so say what's still missing. */
+  const [visualAsked, setVisualAsked] = useState(false);
+  const [openingVisual, setOpeningVisual] = useState(false);
   const [busy, setBusy] = useState<false | "thinking" | "designing" | "refining">(false);
   const [view, setView] = useState<"options" | "editor">("editor");
   /** Designs that have arrived while the others are still generating. */
@@ -356,6 +376,8 @@ export function Workspace({ sectionId }: { sectionId: string }) {
   /** The newest copy of the section, set whenever it is loaded or saved. */
   const sectionRef = useRef<Section | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  /** The composer's prompt went to the page that makes the visual. */
+  const handedOver = useRef(false);
   /** A brief typed on Home, sent once the section has loaded. */
   const [autoBrief, setAutoBrief] = useState<string | null>(null);
 
@@ -369,6 +391,14 @@ export function Workspace({ sectionId }: { sectionId: string }) {
       setSection(s);
       setProject(p);
       if (s?.spec.intensity) setIntensity(s.spec.intensity);
+      setOpeningVisual(false);
+      if (handedOver.current && s?.versions.length) {
+        // Back from making the visual, which this section now holds: its prompt is used up.
+        handedOver.current = false;
+        setVisual(false);
+        setText("");
+        setImages([]);
+      }
       // A brand pick handed over from the Brand library starts in the composer.
       try {
         const start = JSON.parse(sessionStorage.getItem(brandStartKey(sectionId)) || "null");
@@ -380,8 +410,13 @@ export function Workspace({ sectionId }: { sectionId: string }) {
       try {
         const brief = sessionStorage.getItem(promptStartKey(sectionId));
         sessionStorage.removeItem(promptStartKey(sectionId));
-        if (brief && s && !s.messages.length) {
-          setAutoBrief(brief);
+        const asVisual = sessionStorage.getItem(visualStartKey(sectionId));
+        sessionStorage.removeItem(visualStartKey(sectionId));
+        if (s && !s.messages.length) {
+          if (asVisual) {
+            setVisual(true);
+            setText(brief ?? "");
+          } else if (brief) setAutoBrief(brief);
         }
       } catch {
         /* no brief */
@@ -743,9 +778,47 @@ export function Workspace({ sectionId }: { sectionId: string }) {
 
   const addFiles = async (files: FileList | File[]) => {
     const list = [...files].filter((f) => f.type.startsWith("image/")).slice(0, 4 - images.length);
-    const added = await Promise.all(list.map(async (f) => ({ name: f.name || "pasted image", dataUrl: await fileToDataUrl(f) })));
+    const added = await Promise.all(
+      list.map(async (f) => {
+        const image: ChatImage = { name: f.name || "pasted image", dataUrl: await fileToDataUrl(f) };
+        originals.set(image, f);
+        return image;
+      }),
+    );
     setImages((prev) => [...prev, ...added].slice(0, 4));
   };
+
+  /** Only a section nobody has worked in yet can become an interactive visual. */
+  const visualOffered = project.access !== "view" && !busy && !enhance && isUntouched(section, project.id);
+  const visualOn = visualOffered && visual;
+  const suggested = suggestVisual(text);
+  const visualKind = visualPick ?? suggested ?? "diagram";
+  const visualMissing = missingFor(visualKind, text, images.length > 0);
+
+  /** Hands the prompt and image to the page that makes this kind of visual. */
+  const makeVisual = async () => {
+    if (openingVisual || (images.length > 0 && overAllowance)) return;
+    if (visualMissing) return setVisualAsked(true);
+    setOpeningVisual(true);
+    try {
+      const prompt = text.trim();
+      const picked = images[0];
+      const file = picked && originals.get(picked);
+      if (visualKind === "image") {
+        const usable = file && /^image\/(jpeg|png|webp|gif)$/.test(file.type);
+        handOver({ kind: "image", sectionId, prompt, file: usable ? file : dataUrlToFile(picked.dataUrl, `${picked.name.replace(/\.[a-z0-9]+$/i, "")}.jpg`) });
+      } else {
+        const image = picked ? { name: picked.name, url: file ? await fileToDataUrl(file, 1568) : picked.dataUrl } : null;
+        handOver({ kind: "diagram", sectionId, prompt, content: diagramText(prompt), image });
+      }
+      handedOver.current = true;
+      setVisualAsked(false);
+      router.push(visualKind === "image" ? `/images?tab=interactive&into=${sectionId}` : `/p/${project.id}/kit?section=${sectionId}`);
+    } catch {
+      setOpeningVisual(false);
+    }
+  };
+  const submit = () => (visualOn ? makeVisual() : send());
 
   const offered = BRAND_ELEMENTS.filter((e) => project.designSystem.brandElements?.includes(e.id));
 
@@ -813,25 +886,27 @@ export function Workspace({ sectionId }: { sectionId: string }) {
           <div ref={listRef} className="flex-1 space-y-3 overflow-y-auto p-4" aria-live="polite">
             {!section.messages.length && (
               <div className="space-y-3">
-                <p className="text-sm text-slate-600">
-                  Tell me what this section should do. I&apos;ll ask only if something important is missing, then design 3 options using{" "}
-                  <strong>{project.designSystem.name}</strong>.
-                </p>
+                {visualOn && <p className="text-sm text-slate-600">Describe the visual you want and add your image. I&apos;ll suggest a kind, and you can change it next to the example.</p>}
+                {!visualOn && (
+                  <p className="text-sm text-slate-600">
+                    Tell me what this section should do. I&apos;ll ask only if something important is missing, then design 3 options using{" "}
+                    <strong>{project.designSystem.name}</strong>.
+                  </p>
+                )}
                 <div className="space-y-1.5">
-                  {STARTERS.map((s) => (
-                    <button key={s} onClick={() => setText(s)} className="block w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-left text-sm text-slate-700 transition hover:border-indigo-600 hover:text-slate-900">
-                      {s}
+                  {(visualOn ? VISUAL_STARTERS : STARTERS.map((label) => ({ label, text: label }))).map((s) => (
+                    <button
+                      key={s.label}
+                      onClick={() => {
+                        setText(s.text ?? s.label);
+                        setVisualPick(null);
+                      }}
+                      className="block w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-left text-sm text-slate-700 transition hover:border-indigo-600 hover:text-slate-900"
+                    >
+                      {s.label}
                     </button>
                   ))}
                 </div>
-                {project.kind === "project" && project.access !== "view" && !hasDesign && !busy && (
-                  <p className="text-sm text-slate-600">
-                    Have a diagram to turn into a section?{" "}
-                    <Link href={`/p/${project.id}/kit?section=${section.id}`} className="font-semibold text-indigo-600 underline underline-offset-2">
-                      Use the design kit
-                    </Link>
-                  </p>
-                )}
               </div>
             )}
             {section.messages.map((m, i) => (
@@ -860,7 +935,7 @@ export function Workspace({ sectionId }: { sectionId: string }) {
             className="border-t border-slate-200 bg-white p-3"
             onSubmit={(e) => {
               e.preventDefault();
-              send();
+              submit();
             }}
           >
             {focus && (
@@ -874,7 +949,7 @@ export function Workspace({ sectionId }: { sectionId: string }) {
                 </button>
               </div>
             )}
-            {!hasDesign && (
+            {!hasDesign && !visualOn && (
               <div className="mb-2 flex items-center gap-2" role="radiogroup" aria-label="Creative intensity">
                 <span className="sg-label text-slate-500">Intensity</span>
                 {INTENSITIES.map((lvl) => (
@@ -895,7 +970,7 @@ export function Workspace({ sectionId }: { sectionId: string }) {
                 ))}
               </div>
             )}
-            {pickerOpen && !offered.length && (
+            {pickerOpen && !visualOn && !offered.length && (
               <div className="mb-2 rounded border border-indigo-300 bg-white p-3 text-xs text-slate-700">
                 <p className="sg-label mb-1 text-indigo-600">No brand elements yet</p>
                 <p>
@@ -907,7 +982,7 @@ export function Workspace({ sectionId }: { sectionId: string }) {
                 </p>
               </div>
             )}
-            {pickerOpen && offered.length > 0 && (
+            {pickerOpen && !visualOn && offered.length > 0 && (
               <BrandPicker
                 offered={offered}
                 initial={brand.length ? brand.map((b) => b.element) : recallBrand(project.id).map((b) => b.element)}
@@ -919,7 +994,7 @@ export function Workspace({ sectionId }: { sectionId: string }) {
                 }}
               />
             )}
-            {!!brand.length && (
+            {!!brand.length && !visualOn && (
               <ul className="mb-2 space-y-1.5" aria-label="Brand elements to include">
                 {brand.map((b) => (
                   <li key={b.element} className="flex items-center gap-2 rounded border border-indigo-200 bg-white py-1 pl-1 pr-2 text-xs">
@@ -973,7 +1048,7 @@ export function Workspace({ sectionId }: { sectionId: string }) {
               onKeyDown={(e) => {
                 if (e.key === "Enter" && !e.shiftKey) {
                   e.preventDefault();
-                  send();
+                  submit();
                 }
               }}
               onPaste={(e) => {
@@ -989,27 +1064,45 @@ export function Workspace({ sectionId }: { sectionId: string }) {
               placeholder={placeholder}
               className="w-full resize-none rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
             />
+            {visualOffered && (
+              <div className="mt-1.5">
+                <VisualToggle
+                  checked={visual}
+                  onChange={(on) => {
+                    setVisual(on);
+                    setVisualPick(null);
+                    setVisualAsked(false);
+                  }}
+                />
+              </div>
+            )}
+            <div role="status">
+              {visualOn && visualAsked && visualMissing && <p className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">{visualMissing}</p>}
+              {visualOn && images.length > 1 && <p className="mt-2 text-xs text-slate-600">An interactive visual uses one image: the first one here.</p>}
+            </div>
             <div className="mt-2 flex flex-wrap items-center justify-between gap-y-2">
               <div className="flex flex-wrap items-center">
                 <input ref={fileRef} type="file" accept="image/*" multiple className="hidden" onChange={(e) => e.target.files && addFiles(e.target.files)} />
                 <Button type="button" variant="ghost" className="whitespace-nowrap px-2 py-1 text-xs" onClick={() => fileRef.current?.click()} disabled={images.length >= 4}>
                   + Images
                 </Button>
-                {project.kind === "project" && (
+                {project.kind === "project" && !visualOn && (
                   <Button type="button" variant="ghost" className="whitespace-nowrap px-2 py-1 text-xs" onClick={() => setPickerOpen(!pickerOpen)} aria-expanded={pickerOpen}>
                     ◇ Brand elements
                   </Button>
                 )}
               </div>
               <div className="flex shrink-0 items-center gap-2">
-                <label
-                  className="flex cursor-pointer items-center gap-1.5 text-xs text-slate-600"
-                  title="Premium uses our strongest model for designs and changes. It can give stronger results and costs about twice as much."
-                >
-                  <input type="checkbox" checked={premium} onChange={(e) => setPremiumPref(e.target.checked)} className="accent-amber-700" />
-                  Premium
-                </label>
-                {!hasDesign && (
+                {!visualOn && (
+                  <label
+                    className="flex cursor-pointer items-center gap-1.5 text-xs text-slate-600"
+                    title="Premium uses our strongest model for designs and changes. It can give stronger results and costs about twice as much."
+                  >
+                    <input type="checkbox" checked={premium} onChange={(e) => setPremiumPref(e.target.checked)} className="accent-amber-700" />
+                    Premium
+                  </label>
+                )}
+                {!hasDesign && !visualOn && (
                   <Button
                     type="button"
                     variant="secondary"
@@ -1023,7 +1116,7 @@ export function Workspace({ sectionId }: { sectionId: string }) {
                 )}
                 <button
                   type="submit"
-                  disabled={!!busy || enhancing || overAllowance || (!text.trim() && !images.length && !brand.length)}
+                  disabled={visualOn ? openingVisual || (images.length > 0 && overAllowance) || (!text.trim() && !images.length) : !!busy || enhancing || overAllowance || (!text.trim() && !images.length && !brand.length)}
                   className="f-spark h-9 rounded-lg px-4 text-sm font-bold transition disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   {!hasDesign && !section.messages.length ? "Generate" : "Send"}
@@ -1094,6 +1187,8 @@ export function Workspace({ sectionId }: { sectionId: string }) {
                     <VariantCard key={v.id} variant={v} project={project} section={section} onChoose={() => choose(v)} disabled={!!busy} />
                   ))}
                 </div>
+              ) : visualOn ? (
+                <VisualPicker kind={visualKind} suggested={suggested} onPick={setVisualPick} designSystem={project.designSystem} />
               ) : (
                 <Card className="grid min-h-80 place-items-center border-dashed text-center">
                   <div className="max-w-md space-y-2">

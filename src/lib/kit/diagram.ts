@@ -177,7 +177,7 @@ export function starterDiagram(): Diagram {
   return { heading: "How it fits together", intro: "Click a box to see what it builds on and what it feeds into.", stages: linkStages(stages) };
 }
 
-/** The diagram shown on the kit's picker card. */
+/** The example shown when someone ticks Interactive visual. */
 export const SAMPLE_DIAGRAM: Diagram = buildDiagram(`Heading: From IP to silicon
 Foundations (IP)
 - Protocol IP: Ready-made interfaces to memory, networks and other chips.
