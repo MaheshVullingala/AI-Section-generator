@@ -4,7 +4,7 @@ import { isUntouched, kitTitle } from "./target";
 
 const empty = { projectId: "p", messages: [], versions: [], variants: [] } as unknown as Section;
 
-describe("design kit target", () => {
+describe("section for an interactive visual", () => {
   it("only accepts a section nobody has worked in", () => {
     expect(isUntouched(empty, "p")).toBe(true);
     expect(isUntouched(null, "p")).toBe(false);

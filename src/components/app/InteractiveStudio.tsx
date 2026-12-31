@@ -2,7 +2,7 @@
 import { useUnsaved, whileBusy } from "@/lib/unsaved";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { buildSnippet, buildStandalonePage, downloadFile } from "@/lib/export";
 import { fileToDataUrl } from "@/lib/images";
 import { compileInteractive } from "@/lib/interactive/compile";
@@ -19,6 +19,8 @@ import {
   type InteractiveImage,
   type LayerMotion,
 } from "@/lib/interactive/types";
+import { isUntouched, kitTitle } from "@/lib/kit/target";
+import { takeStart } from "@/lib/kit/visual";
 import { blankProject, newSection, store } from "@/lib/storage";
 import { authHeaders, supabase } from "@/lib/supabase";
 import { DEFAULT_BREAKPOINTS, emptyDesignSystem, uid } from "@/lib/tokens";
@@ -60,7 +62,10 @@ function useDebounced<T>(value: T, ms: number): T {
 export function InteractiveStudio() {
   const { isMaker } = useRole();
   const router = useRouter();
-  const sectionParam = useSearchParams().get("section");
+  const params = useSearchParams();
+  const sectionParam = params.get("section");
+  /** Opened from a new, still empty section: the image goes into that one. */
+  const into = params.get("into");
   const [cfg, setCfg] = useState<InteractiveImage | null>(null);
   /** The original file, kept for Claude and the fill-in (no network or CORS needed). */
   const [localUrl, setLocalUrl] = useState<string | null>(null);
@@ -176,23 +181,31 @@ export function InteractiveStudio() {
   const setRegion = (id: string, patch: Partial<ImageRegion>) =>
     setCfg((c) => (c ? { ...c, regions: c.regions.map((r) => (r.id === id ? { ...r, ...patch } : r)) } : c));
 
-  async function addFile(file: File) {
+  /** Goes up with each upload or search for parts, so a late answer for an earlier image is ignored. */
+  const run = useRef(0);
+  /** Resolves to true once the image is on screen. */
+  async function addFile(file: File): Promise<boolean> {
     setError(null);
     setSaved(null);
     if (!/^image\/(jpeg|png|webp|gif)$/.test(file.type)) {
       setError("Use a JPG, PNG, WebP or GIF image.");
-      return;
+      return false;
     }
     setBusy("upload");
+    const mine = ++run.current;
     try {
       const url = URL.createObjectURL(file);
       const size = await loadSize(url);
       const src = await uploadImage(file);
+      const opened = into ? await store.getSection(into) : null;
+      if (mine !== run.current) return false;
+      const empty = opened && isUntouched(opened, opened.projectId) ? opened : null;
       if (localUrl) URL.revokeObjectURL(localUrl);
       fileRef.current = file;
       setLocalUrl(url);
-      setSection(null);
-      setTitle(file.name.replace(/\.[a-z0-9]+$/i, "").replace(/[-_]+/g, " ") || "Interactive image");
+      setSection(empty);
+      if (empty) setProjectId(empty.projectId);
+      setTitle(kitTitle(empty?.title ?? "", file.name.replace(/\.[a-z0-9]+$/i, "").replace(/[-_]+/g, " "), "Interactive image"));
       setCfg({
         src,
         width: size.w,
@@ -210,10 +223,12 @@ export function InteractiveStudio() {
       setSel(null);
       setPanel("parts");
       if (sectionParam) router.replace("/images?tab=interactive", { scroll: false });
+      return true;
     } catch (e) {
-      setError((e as Error).message);
+      if (mine === run.current) setError((e as Error).message);
+      return false;
     } finally {
-      setBusy(null);
+      if (mine === run.current) setBusy(null);
     }
   }
 
@@ -238,25 +253,28 @@ export function InteractiveStudio() {
     }
   }
 
-  async function findParts() {
-    if (!cfg) return;
+  /** `about` is what the person said about an image that was only just added. */
+  async function findParts(about?: string) {
+    if (!cfg && about === undefined) return;
     setBusy("claude");
     setError(null);
+    const mine = ++run.current;
     try {
       let dataUrl: string;
       if (fileRef.current) dataUrl = await fileToDataUrl(fileRef.current, 1568);
       else {
         // A saved image: fetch it back and shrink it the same way.
-        const blob = await (await fetch(cfg.src)).blob();
+        const blob = await (await fetch(cfg!.src)).blob();
         dataUrl = await fileToDataUrl(new File([blob], "image", { type: blob.type || "image/jpeg" }), 1568);
       }
       const size = await loadSize(dataUrl);
       const res = await whileBusy(fetch("/api/image-regions", {
         method: "POST",
         headers: { "Content-Type": "application/json", ...(await authHeaders()) },
-        body: JSON.stringify({ image: dataUrl, width: size.w, height: size.h, note }),
+        body: JSON.stringify({ image: dataUrl, width: size.w, height: size.h, note: about ?? note }),
       }));
       const data = await res.json();
+      if (mine !== run.current) return;
       if (!res.ok) throw new Error(data.error ?? "Imagio couldn't read the image.");
       const regions = cleanRegions(data.regions);
       if (!regions.length) throw new Error("Imagio didn't find any parts. Draw them on the image instead.");
@@ -275,11 +293,27 @@ export function InteractiveStudio() {
       );
       setSel(regions[0].id);
     } catch (e) {
-      setError((e as Error).message);
+      if (mine === run.current) setError((e as Error).message);
     } finally {
-      setBusy(null);
+      if (mine === run.current) setBusy(null);
     }
   }
+
+  // An image and prompt from a new section's chat: add the image and find its parts right away.
+  const startFromChat = useEffectEvent(async () => {
+    const start = takeStart("image", into);
+    if (!start) return;
+    if (unsaved && !window.confirm("This interactive image has changes that aren't saved. Start the new one and lose them?")) return;
+    const about = start.prompt.slice(0, 600);
+    setNote(about);
+    if (await addFile(start.file)) await findParts(about);
+  });
+  useEffect(() => {
+    if (!into || !isMaker) return;
+    // After this pass, since React runs effects twice in development.
+    const t = setTimeout(startFromChat, 0);
+    return () => clearTimeout(t);
+  }, [into, isMaker]);
 
   // Filled-in picture behind the layers, rebuilt when the parts settle.
   const layered = !!cfg && cfg.layers !== "off" && cfg.regions.length > 0;
@@ -541,7 +575,7 @@ export function InteractiveStudio() {
                 aria-label="What is this image? Optional, helps Imagio name the parts."
                 className="min-w-[200px] flex-1"
               />
-              <Button onClick={findParts} disabled={busy !== null} title={cfg.regions.length ? "Replaces the current parts and their text. Each run costs a few cents." : undefined}>
+              <Button onClick={() => findParts()} disabled={busy !== null} title={cfg.regions.length ? "Replaces the current parts and their text. Each run costs a few cents." : undefined}>
                 {busy === "claude" ? <Spinner /> : null} {cfg.regions.length ? "Find parts again" : "Find parts with Imagio"}
               </Button>
               <Button variant="secondary" onClick={() => inputRef.current?.click()} disabled={busy !== null}>
