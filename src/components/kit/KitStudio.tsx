@@ -71,10 +71,12 @@ export function KitStudio({ projectId }: { projectId: string }) {
     };
   }, [projectId]);
 
-  useEffect(() => window.scrollTo(0, 0), [step]);
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [step]);
 
   // The diagram isn't saved until the end, so warn before the tab closes on it.
-  const unsaved = step === "check" && busy !== "save";
+  const unsaved = !!diagram && busy !== "save";
   useEffect(() => {
     if (!unsaved) return;
     const warn = (e: BeforeUnloadEvent) => e.preventDefault();
@@ -121,7 +123,10 @@ export function KitStudio({ projectId }: { projectId: string }) {
     }
   };
 
+  const mayReplace = () => !diagram || window.confirm("This replaces the diagram you have now, including your corrections. Continue?");
+
   const generate = async () => {
+    if (!mayReplace()) return;
     setError("");
     setNotice("");
     setBusy("generate");
@@ -154,6 +159,7 @@ export function KitStudio({ projectId }: { projectId: string }) {
   };
 
   const startEmpty = () => {
+    if (!mayReplace()) return;
     setError("");
     setNotice("");
     setUnplaced([]);
@@ -314,6 +320,11 @@ export function KitStudio({ projectId }: { projectId: string }) {
               </Button>
             ) : (
               <>
+                {diagram && (
+                  <Button variant="secondary" onClick={() => setStep("check")} disabled={!!busy}>
+                    Return to your diagram
+                  </Button>
+                )}
                 <Button variant="secondary" onClick={startEmpty} disabled={!!busy}>
                   Start from an empty diagram
                 </Button>

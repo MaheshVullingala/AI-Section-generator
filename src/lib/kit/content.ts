@@ -34,6 +34,7 @@ Integration (Subsystem)
 - Software: Code that makes the hardware usable.
 - System IP: Joins the blocks into one subsystem.`;
 
+const SYMBOL = /^\s*[-*•–—]\s+/;
 const BULLET = /^\s*(?:[-*•–—]|\d{1,2}[.)])\s+/;
 const ARROW = /\s*(?:->|=>|→)\s*/;
 /** Name and description: "Name: text", "Name - text" or a tab from a spreadsheet. */
@@ -46,6 +47,9 @@ export const nameKey = (s: string) =>
     .replace(/[^\p{L}\p{N}]+/gu, " ")
     .trim();
 
+/** An arrow line, unless the arrow is only inside a description ("Bus: moves data from CPU -> memory"). */
+const isLink = (line: string) => ARROW.test(line) && !(PAIR.test(line) && !ARROW.test(line.match(PAIR)![1]));
+
 function toItem(line: string): ContentItem {
   const m = line.match(PAIR);
   return m ? { name: m[1].trim().slice(0, 80), text: m[2].trim().slice(0, 600) } : { name: line.replace(/:$/, "").trim().slice(0, 80), text: "" };
@@ -53,25 +57,26 @@ function toItem(line: string): ContentItem {
 
 export function parseContent(input: string): ParsedContent {
   const out: ParsedContent = { heading: "", intro: "", stages: [], items: [], links: [], unused: [] };
-  const lines = input
+  const rows = input
     .slice(0, 20_000)
     .split(/\r?\n/)
-    .map((raw) => ({ bullet: BULLET.test(raw), text: raw.replace(BULLET, "").trim() }))
-    .filter((l) => l.text);
+    .filter((r) => r.replace(BULLET, "").trim());
+  // "1. Foundations" with a bulleted list under it is a stage name, not a box.
+  const lines = rows.map((raw, i) => ({ bullet: BULLET.test(raw) && !(!SYMBOL.test(raw) && SYMBOL.test(rows[i + 1] ?? "")), text: raw.replace(BULLET, "").trim() }));
   let stage: ContentStage | null = null;
   lines.forEach((line, i) => {
     const label = line.bullet ? null : line.text.match(/^(?:(#{1,3})\s*|(heading|title|intro|introduction|subheading)\s*:\s*)(.+)$/i);
     if (label) {
       const isIntro = /^(intro|sub)/i.test(label[2] ?? "");
-      // "## Stage" with bullets under it is a stage, as in Markdown.
-      if (!(label[1] && out.heading && lines[i + 1]?.bullet)) {
+      // A Markdown heading with bullets right under it is a stage.
+      if (!(label[1] && lines[i + 1]?.bullet)) {
         if (isIntro) out.intro ||= label[3].trim().slice(0, 300);
         else out.heading ||= label[3].trim().slice(0, 160);
         return;
       }
       line = { ...line, text: label[3].trim() };
     }
-    if (ARROW.test(line.text)) {
+    if (isLink(line.text)) {
       const steps = line.text.split(ARROW).map((s) =>
         s
           .split(/\s*,\s*/)
@@ -87,7 +92,7 @@ export function parseContent(input: string): ParsedContent {
       else out.items.push(item);
       return;
     }
-    if (lines[i + 1]?.bullet && !ARROW.test(lines[i + 1].text)) {
+    if (lines[i + 1]?.bullet && !isLink(lines[i + 1].text)) {
       const m = line.text.replace(/:$/, "").match(/^(.+?)\s*\(([^()]+)\)$/);
       stage = { top: (m ? m[1] : line.text.replace(/:$/, "")).trim().slice(0, 60), bottom: (m ? m[2] : "").trim().slice(0, 60), items: [] };
       out.stages.push(stage);

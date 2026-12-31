@@ -1,12 +1,12 @@
 "use client";
-import { cleanLinks } from "@/lib/kit/diagram";
+import { cleanLinks, closeGaps } from "@/lib/kit/diagram";
 import { MAX_BOXES, MAX_STAGES, type Diagram, type DiagramBox, type DiagramStage } from "@/lib/kit/types";
 import { uid } from "@/lib/tokens";
 import { Button, Chip, Field, Input, Select, Textarea } from "../ui";
 
 /** Correct what Imagio read: names, descriptions, stages and what feeds into what. */
 export function DiagramForm({ value, onChange }: { value: Diagram; onChange: (d: Diagram) => void }) {
-  const set = (d: Diagram) => onChange(cleanLinks(d));
+  const set = (d: Diagram) => onChange(cleanLinks(closeGaps(d)));
   const setStage = (id: string, patch: Partial<DiagramStage>) => set({ ...value, stages: value.stages.map((s) => (s.id === id ? { ...s, ...patch } : s)) });
   const setBox = (id: string, patch: Partial<DiagramBox>) =>
     set({ ...value, stages: value.stages.map((s) => ({ ...s, boxes: s.boxes.map((b) => (b.id === id ? { ...b, ...patch } : b)) })) });
@@ -21,19 +21,17 @@ export function DiagramForm({ value, onChange }: { value: Diagram; onChange: (d:
     });
   };
   // A stage without boxes can't be drawn, so it goes with its last box.
-  const removeBox = (id: string) => set({ ...value, stages: value.stages.map((s) => ({ ...s, boxes: s.boxes.filter((b) => b.id !== id) })).filter((s) => s.boxes.length) });
+  const removeBox = (id: string) => set({ ...value, stages: value.stages.map((s) => ({ ...s, boxes: s.boxes.filter((b) => b.id !== id) })) });
   const moveBox = (box: DiagramBox, stageId: string) => {
     const target = value.stages.findIndex((s) => s.id === stageId);
     const moved = { ...box, to: value.stages[target + 1]?.boxes.filter((b) => b.id !== box.id).map((b) => b.id) ?? [] };
     set({
       ...value,
-      stages: value.stages
-        .map((s, i) => {
-          const boxes = s.boxes.filter((b) => b.id !== box.id);
-          if (i === target) return { ...s, boxes: [...boxes, moved] };
-          return i === target - 1 ? { ...s, boxes: boxes.map((b) => ({ ...b, to: [...new Set([...b.to, box.id])] })) } : { ...s, boxes };
-        })
-        .filter((s) => s.boxes.length),
+      stages: value.stages.map((s, i) => {
+        const boxes = s.boxes.filter((b) => b.id !== box.id);
+        if (i === target) return { ...s, boxes: [...boxes, moved] };
+        return i === target - 1 ? { ...s, boxes: boxes.map((b) => ({ ...b, to: [...new Set([...b.to, box.id])] })) } : { ...s, boxes };
+      }),
     });
   };
   const addStage = () => {

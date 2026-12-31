@@ -3,7 +3,7 @@ import { compileScene } from "../scene/compile";
 import { proposeSlots } from "../template/propose";
 import { emptyDesignSystem } from "../tokens";
 import { EXAMPLE_CONTENT, parseContent } from "./content";
-import { buildDiagram, cleanLinks, starterDiagram } from "./diagram";
+import { buildDiagram, cleanLinks, closeGaps, starterDiagram } from "./diagram";
 import { contrast, diagramScene, stageTones } from "./scene";
 import type { Diagram } from "./types";
 
@@ -43,6 +43,23 @@ describe("parseContent", () => {
     const c = parseContent("# Title\n## One\n- a\n## Two\n- b");
     expect(c.heading).toBe("Title");
     expect(c.stages.map((s) => s.top)).toEqual(["One", "Two"]);
+  });
+});
+
+describe("parseContent, awkward text", () => {
+  it("keeps an arrow inside a description", () => {
+    const c = parseContent("One\n- A: Moves data from CPU -> memory\n- B\nTwo\n- C");
+    expect(c.links).toEqual([]);
+    expect(c.stages.map((s) => s.items.map((i) => i.name))).toEqual([["A", "B"], ["C"]]);
+  });
+  it("reads Markdown stages without a title", () => {
+    const c = parseContent("## One\n- A\n- B\n## Two\n- C");
+    expect(c.heading).toBe("");
+    expect(c.stages.map((s) => s.top)).toEqual(["One", "Two"]);
+  });
+  it("reads numbered stage names over bulleted boxes", () => {
+    expect(parseContent("1. One\n- A\n2. Two\n- B").stages.map((s) => s.top)).toEqual(["One", "Two"]);
+    expect(parseContent("One\n1. A\n2. B").stages[0].items).toHaveLength(2);
   });
 });
 
@@ -86,6 +103,16 @@ describe("buildDiagram", () => {
     expect(diagram.stages[0].boxes).toHaveLength(6);
     expect(unplaced).toEqual(["Box 6", "Box 7"]);
   });
+  it("drops a panel around one box, and an icon inside a box", () => {
+    const { diagram } = buildDiagram("", { regions: [box("Panel", 0, 0, 0.45, 1), box("A", 0.02, 0.1, 0.4, 0.8), box("B", 0.55, 0.1, 0.4, 0.8), box("Icon", 0.6, 0.2, 0.05, 0.1)], wide: true })!;
+    expect(names(diagram)).toEqual([["A"], ["B"]]);
+  });
+  it("joins the stages on either side of an emptied one", () => {
+    const d = starterDiagram();
+    const out = closeGaps({ ...d, stages: d.stages.map((s, i) => (i === 1 ? { ...s, boxes: [] } : s)) });
+    expect(out.stages).toHaveLength(2);
+    expect(out.stages[0].boxes[0].to).toEqual(["b3"]);
+  });
   it("drops links to boxes that are no longer in the next stage", () => {
     const d = starterDiagram();
     expect(cleanLinks({ ...d, stages: [d.stages[0], d.stages[2]] }).stages[0].boxes[0].to).toEqual([]);
@@ -106,6 +133,9 @@ describe("diagramScene", () => {
     const { diagram } = buildDiagram(EXAMPLE_CONTENT)!;
     const labels = proposeSlots(diagramScene(diagram, ds), ds).fields.map((f) => f.node);
     for (const b of diagram.stages.flatMap((s) => s.boxes)) expect(labels).toEqual(expect.arrayContaining([b.id, `note-${b.id}-text`]));
+  });
+  it("picks text for the project's own primary colour, in any common format", () => {
+    for (const primary of ["rgb(255, 230, 0)", "#ffe600ff", "#e5e5e5"]) expect(stageTones({ ...ds, colors: { primary } }, 1)[0].ink).toBe("#111111");
   });
   it("picks readable text on every brand colour and skips greys", () => {
     const tones = stageTones({ ...ds, colors: { primary: "#0C72C7", accent: "#E0002A", cyan: "#00C9DB", surface: "#F5F5F5", grey: "#969EA3" } }, 4);

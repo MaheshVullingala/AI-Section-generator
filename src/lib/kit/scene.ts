@@ -5,9 +5,12 @@ import type { DesignSystem } from "../types";
 import type { Diagram } from "./types";
 
 function rgb(value: string): [number, number, number] | null {
-  const m = value.trim().match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/i);
+  const v = value.trim();
+  const fn = v.match(/^rgba?\(\s*(\d+)[\s,]+(\d+)[\s,]+(\d+)/i);
+  if (fn) return [Number(fn[1]), Number(fn[2]), Number(fn[3])];
+  const m = v.match(/^#([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i);
   if (!m) return null;
-  const h = m[1].length === 3 ? [...m[1]].map((c) => c + c).join("") : m[1];
+  const h = m[1].length < 6 ? [...m[1]].map((c) => c + c).join("") : m[1];
   return [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16)) as [number, number, number];
 }
 
@@ -55,7 +58,9 @@ export function stageTones(ds: DesignSystem, count: number): Tone[] {
     const c = rgb(s.value)!;
     if (apart.every((o) => Math.hypot(...rgb(o.value)!.map((v, i) => v - c[i])) > 70)) apart.push(s);
   }
-  const list = apart.length ? apart : [FALLBACK];
+  // A brand with only greys still gets text that reads on its own primary colour.
+  const primary = tokenVariables(ds)["--color-primary"]?.trim().toLowerCase();
+  const list = apart.length ? apart : [primary && rgb(primary) ? { name: "--color-primary", value: primary } : FALLBACK];
   return Array.from({ length: count }, (_, i) => {
     const { name, value } = list[i % list.length];
     return { background: `var(${name}, ${value})`, ink: contrast(value, "#ffffff") >= contrast(value, "#111111") ? "#ffffff" : "#111111" };
@@ -76,12 +81,16 @@ const SCRIPT = `var board=$("board");if(!board)return;
 var boxes=$$("[data-box]"),notes=$$("[data-note]"),editing=root.hasAttribute("data-sg-id"),current=null;
 var NS="http://www.w3.org/2000/svg",svg=document.createElementNS(NS,"svg");
 svg.setAttribute("aria-hidden","true");svg.setAttribute("class","kd-wires");board.appendChild(svg);
-boxes.forEach(function(b){
-  var n=notes.filter(function(x){return x.getAttribute("data-note")===b.getAttribute("data-box")})[0];if(!n)return;
-  var h=document.createElement("h3");h.className="kd-name";h.textContent=b.textContent;n.insertBefore(h,n.firstChild);
-});
 var id=function(b){return b.getAttribute("data-box")},to=function(b){return (b.getAttribute("data-to")||"").split(" ").filter(Boolean)};
 var feeds=function(a,b){return to(a).indexOf(id(b))>=0};
+// A duplicated box shares its id, so the second copy goes with the second description, if there is one.
+var noteOf=function(b){
+  var same=function(list,attr){return list.filter(function(x){return x.getAttribute(attr)===id(b)})};
+  return same(notes,"data-note")[same(boxes,"data-box").indexOf(b)]||null;
+};
+function title(b){var h=document.createElement("h3");h.className="kd-name";h.textContent=b.textContent;return h}
+var area=$("notes"),head=null;
+if(editing)boxes.forEach(function(b){var n=noteOf(b);if(n)n.insertBefore(title(b),n.firstChild)});
 function trace(start,forward){
   var found=[start],queue=[start];
   while(queue.length){var x=queue.shift();boxes.forEach(function(b){if(found.indexOf(b)<0&&(forward?feeds(x,b):feeds(b,x))){found.push(b);queue.push(b)}})}
@@ -109,12 +118,20 @@ function show(b){
   current=b;
   var lit=b?trace(b,true).concat(trace(b,false)):null;
   boxes.forEach(function(x){x.classList.toggle("kd-dim",!!lit&&lit.indexOf(x)<0);x.setAttribute("aria-pressed",x===b?"true":"false")});
-  if(!editing)notes.forEach(function(n){n.hidden=n.getAttribute("data-note")!==(b?id(b):"all")});
+  if(!editing){
+    var mine=b&&noteOf(b);
+    notes.forEach(function(n){n.hidden=b?n!==mine:n.getAttribute("data-note")!=="all"});
+    if(head){head.remove();head=null}
+    if(b&&area){head=title(b);area.insertBefore(head,area.firstChild)}
+  }
   draw();
 }
 boxes.forEach(function(b){b.addEventListener("click",function(){show(b===current?null:b)})});
 root.addEventListener("keydown",function(e){if(e.key==="Escape"&&current)show(null)});
 show(null);
+// Reveal animations move boxes without resizing them.
+root.addEventListener("transitionend",function(e){if(e.propertyName==="transform")draw()});
+root.addEventListener("animationend",draw);
 if(window.ResizeObserver){var ro=new ResizeObserver(draw);ro.observe(board);boxes.forEach(function(b){ro.observe(b)})}else window.addEventListener("resize",draw);
 if(document.fonts&&document.fonts.ready)document.fonts.ready.then(draw);`;
 
@@ -128,7 +145,7 @@ const CSS = `#board .kd-wires{position:absolute;inset:0;width:100%;height:100%;p
 #board [data-box].kd-dim{opacity:.3}
 #board [data-box][aria-pressed="true"]{box-shadow:0 0 0 3px var(--color-background,#fff),0 0 0 6px var(--color-primary,#4f46e5)}
 @media (hover:hover){#board [data-box]:hover{box-shadow:0 0 0 3px var(--color-background,#fff),0 0 0 5px var(--color-text,#33393d)}}
-#notes .kd-name{margin:0 0 6px;font-family:var(--font-heading,inherit);font-size:20px;font-weight:500;line-height:1.3;color:var(--color-text,#33393d)}
+#notes .kd-name{margin:0;font-family:var(--font-heading,inherit);font-size:20px;font-weight:500;line-height:1.3;color:var(--color-text,#33393d)}
 #notes [hidden]{display:none}`;
 
 /** Lays the diagram out as an editable scene in the project's colours and fonts. */
@@ -216,7 +233,7 @@ export function diagramScene(d: Diagram, ds: DesignSystem): Scene {
               responsive: { "768": { "flex-direction": "row", gap: d.stages.length > 4 ? "36px" : "52px", padding: "24px", "min-height": "340px" } },
               children: stages,
             }),
-            node("notes", "div", "Descriptions", { "margin-top": "24px", "min-height": "88px", display: "grid", gap: "20px" }, {
+            node("notes", "div", "Descriptions", { "margin-top": "24px", "min-height": "88px", display: "grid", gap: "6px", "align-content": "start" }, {
               attrs: { "aria-live": "polite" },
               children: [
                 note("all", "Starting", "Choose any box to light up its path."),

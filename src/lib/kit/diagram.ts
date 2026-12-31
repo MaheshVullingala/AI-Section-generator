@@ -27,8 +27,13 @@ function lanes(boxes: Box[], axis: "x" | "y"): Box[][] {
  * dropped, and small captions at the ends of a column become the stage's labels.
  */
 export function stagesFromRegions(regions: Box[], wide: boolean): ContentStage[] {
-  const holds = (a: Box, b: Box) => a !== b && a.w * a.h > b.w * b.h * 1.5 && b.x + b.w / 2 > a.x && b.x + b.w / 2 < a.x + a.w && b.y + b.h / 2 > a.y && b.y + b.h / 2 < a.y + a.h;
-  const boxes = regions.filter((r) => regions.filter((o) => holds(r, o)).length < 2);
+  const holds = (a: Box, b: Box) => a !== b && a.w * a.h > b.w * b.h * 1.2 && b.x + b.w / 2 > a.x && b.x + b.w / 2 < a.x + a.w && b.y + b.h / 2 > a.y && b.y + b.h / 2 < a.y + a.h;
+  const boxes = regions.filter((r) => {
+    // A panel goes; so does a small icon or label inside a single box.
+    const inside = regions.filter((o) => holds(r, o));
+    if (inside.length > 1 || (inside.length === 1 && inside[0].w * inside[0].h > 0.35 * r.w * r.h)) return false;
+    return !regions.some((o) => holds(o, r) && regions.filter((x) => holds(o, x)).length === 1 && r.w * r.h <= 0.35 * o.w * o.h);
+  });
   const cols = lanes(boxes, "x");
   const rows = lanes(boxes, "y");
   const byColumn = wide ? cols.length > 1 || rows.length < 2 : rows.length < 2;
@@ -71,6 +76,19 @@ export function cleanLinks(d: Diagram): Diagram {
     stages: d.stages.map((s, i) => {
       const next = new Set(d.stages[i + 1]?.boxes.map((b) => b.id));
       return { ...s, boxes: s.boxes.map((b) => ({ ...b, to: b.to.filter((t) => next.has(t)) })) };
+    }),
+  };
+}
+
+/** Removes stages left without boxes, and joins up the stages on either side of each gap. */
+export function closeGaps(d: Diagram): Diagram {
+  const kept = d.stages.filter((s) => s.boxes.length);
+  return {
+    ...d,
+    stages: kept.map((s, i) => {
+      const next = kept[i + 1];
+      const wasNext = d.stages[d.stages.indexOf(s) + 1];
+      return !next || next === wasNext ? s : { ...s, boxes: s.boxes.map((b) => ({ ...b, to: next.boxes.map((n) => n.id) })) };
     }),
   };
 }
