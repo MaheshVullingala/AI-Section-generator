@@ -1,10 +1,11 @@
 /**
- * Which main-menu item a path belongs to. Projects and sections live under Home,
+ * Which main-menu item a path belongs to. Projects and their sections live under Projects,
  * a section being reviewed under Review, and a section made from a template under Templates.
  */
 export function navMatch(href: string, path: string): boolean {
   const base = href.split("?")[0];
-  if (base === "/") return path === "/" || path.startsWith("/p/") || path.startsWith("/s/");
+  if (base === "/") return path === "/";
+  if (base === "/projects") return path === "/projects" || path.startsWith("/p/") || path.startsWith("/s/");
   if (base === "/templates") return path.startsWith("/templates") || path.startsWith("/f/");
   if (base === "/images") return path.startsWith("/images") || path.startsWith("/thumbnails");
   return path === base || path.startsWith(base + "/");
@@ -26,7 +27,7 @@ export const TOOLS: NavItem[] = [
 
 /**
  * The top bar's tabs. The logo is the way home, so Home is not a tab.
- * Users get templates and the Image studio only; everyone else gets Tools as a menu.
+ * Users get templates and the Image studio only; everyone else gets Projects first and Tools as a menu.
  */
 export function mainTabs(isMaker: boolean): (NavItem & { menu?: NavItem[] })[] {
   if (!isMaker) {
@@ -36,6 +37,7 @@ export function mainTabs(isMaker: boolean): (NavItem & { menu?: NavItem[] })[] {
     ];
   }
   return [
+    { href: "/projects", label: "Projects" },
     { href: "/templates", label: "Templates" },
     { href: "/review", label: "Review" },
     { href: "/tools", label: "Tools", menu: TOOLS },
@@ -53,7 +55,8 @@ export function jumpPages(isMaker: boolean, isAdmin: boolean): NavItem[] {
     ];
   }
   return [
-    { href: "/", label: "Home", hint: "Projects and quick sections" },
+    { href: "/", label: "Home", hint: "Start a section and pick up recent work" },
+    { href: "/projects", label: "Projects", hint: "Your projects and those shared with you" },
     { href: "/templates", label: "Templates" },
     { href: "/review", label: "Review", hint: "Designs waiting for approval" },
     ...TOOLS,

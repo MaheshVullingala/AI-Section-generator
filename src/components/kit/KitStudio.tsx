@@ -11,6 +11,7 @@ import type { Diagram } from "@/lib/kit/types";
 import { compileScene } from "@/lib/scene/compile";
 import { newSection, store } from "@/lib/storage";
 import { authHeaders } from "@/lib/supabase";
+import { useUnsaved, whileBusy } from "@/lib/unsaved";
 import { DEFAULT_BREAKPOINTS, uid } from "@/lib/tokens";
 import type { Project, Section } from "@/lib/types";
 import { Shell } from "../app/Shell";
@@ -76,7 +77,8 @@ export function KitStudio({ projectId }: { projectId: string }) {
   }, [step]);
 
   // The diagram isn't saved until the end, so warn before the tab closes on it.
-  const unsaved = !!diagram && busy !== "save";
+  const [saved, setSaved] = useState(false);
+  const unsaved = !!diagram && !saved;
   useEffect(() => {
     if (!unsaved) return;
     const warn = (e: BeforeUnloadEvent) => e.preventDefault();
@@ -88,6 +90,42 @@ export function KitStudio({ projectId }: { projectId: string }) {
   const breakpoints = ds?.breakpoints.length ? ds.breakpoints : DEFAULT_BREAKPOINTS;
   const sample = useMemo(() => (ds ? compileScene(diagramScene(SAMPLE_DIAGRAM, ds), { rootClass: PREVIEW_CLASS }) : null), [ds]);
   const code = useMemo(() => (ds && diagram ? compileScene(diagramScene(diagram, ds), { rootClass: PREVIEW_CLASS }) : null), [ds, diagram]);
+
+  /** One save at a time: signing out during a save waits for it instead of making a second section. */
+  const saving = useRef<Promise<void> | null>(null);
+  const save = () =>
+    (saving.current ??= storeNow().finally(() => {
+      saving.current = null;
+    }));
+  async function storeNow() {
+    if (!diagram || !project || !ds || saved) return;
+    setBusy("save");
+    setError("");
+    try {
+      const s = newSection(project, diagram.heading.trim().slice(0, 80) || "Block diagram");
+      const scene = diagramScene(diagram, ds);
+      const next: Section = {
+        ...s,
+        spec: { ...s.spec, sectionType: "Block diagram" },
+        messages: [
+          {
+            id: uid("m"),
+            role: "assistant",
+            text: "Your block diagram is ready. Click any text in the preview to edit it, or tell me what to change, such as the colours or which box feeds into which.",
+            createdAt: Date.now(),
+          },
+        ],
+        versions: [{ id: uid("v"), scene, ...compileScene(scene, { rootClass: s.id }), instruction: "Made with the chip kit: block diagram", createdAt: Date.now() }],
+      };
+      await store.saveSection(next);
+      setSaved(true);
+      router.push(`/s/${next.id}`);
+    } catch (e) {
+      setError((e as Error).message || "The section couldn't be saved. Try again.");
+      setBusy(null);
+    }
+  }
+  useUnsaved(unsaved, save);
 
   if (project === undefined) return <Shell>Loading…</Shell>;
   if (!project || !ds)
@@ -135,7 +173,7 @@ export function KitStudio({ projectId }: { projectId: string }) {
     let found: FoundParts | undefined;
     let problem = "";
     try {
-      if (image) found = await findParts(image.url, content, ctl.signal);
+      if (image) found = await whileBusy(findParts(image.url, content, ctl.signal));
     } catch (e) {
       problem = (e as Error).message;
     }
@@ -165,34 +203,6 @@ export function KitStudio({ projectId }: { projectId: string }) {
     setUnplaced([]);
     setDiagram(starterDiagram());
     setStep("check");
-  };
-
-  const save = async () => {
-    if (!diagram) return;
-    setBusy("save");
-    setError("");
-    try {
-      const s = newSection(project, diagram.heading.trim().slice(0, 80) || "Block diagram");
-      const scene = diagramScene(diagram, ds);
-      const next: Section = {
-        ...s,
-        spec: { ...s.spec, sectionType: "Block diagram" },
-        messages: [
-          {
-            id: uid("m"),
-            role: "assistant",
-            text: "Your block diagram is ready. Click any text in the preview to edit it, or tell me what to change, such as the colours or which box feeds into which.",
-            createdAt: Date.now(),
-          },
-        ],
-        versions: [{ id: uid("v"), scene, ...compileScene(scene, { rootClass: s.id }), instruction: "Made with the chip kit: block diagram", createdAt: Date.now() }],
-      };
-      await store.saveSection(next);
-      router.push(`/s/${next.id}`);
-    } catch (e) {
-      setError((e as Error).message || "The section couldn't be saved. Try again.");
-      setBusy(null);
-    }
   };
 
   const alert = error && (

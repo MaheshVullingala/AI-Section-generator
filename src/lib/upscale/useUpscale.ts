@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { authHeaders } from "../supabase";
+import { whileBusy } from "../unsaved";
 import type { Scale } from "./sizes";
 
 interface JobStatus {
@@ -89,7 +90,7 @@ export function useUpscale() {
     setState({ step: "idle" });
   }, [stop]);
 
-  const start = useCallback(
+  const work = useCallback(
     async (getImage: () => Blob | Promise<Blob>, scale: Scale) => {
       if (!mounted.current) return;
       stop();
@@ -123,6 +124,8 @@ export function useUpscale() {
     },
     [stop],
   );
+  /** Counts as work in progress, so sitting idle meanwhile doesn't sign the person out. */
+  const start = useCallback((getImage: () => Blob | Promise<Blob>, scale: Scale) => whileBusy(work(getImage, scale)), [work]);
 
   return { state, start, reset };
 }
