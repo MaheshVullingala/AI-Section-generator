@@ -241,6 +241,7 @@ docker compose -p imagio -f docker-compose.yml -f docker-compose.imagio.yml up -
 | App logs | `docker logs -f imagio-app` |
 | Restart app | `docker restart imagio-app` |
 | Stop everything | `docker compose -p imagio -f docker-compose.yml -f docker-compose.imagio.yml down` |
+| Start upscaling again after that | the `up -d upscaler` command in [section 10](#10-image-upscaling-optional), if you use it |
 | Update the app | Unpack the new bundle into `/opt/imagio/app`, run step 2, then step 3 |
 
 On Podman use `podman` and `podman compose` instead of `docker` and `docker compose`.
@@ -332,7 +333,8 @@ Pictures never leave the VM, and it uses no AI credit.
 
 What to expect on 4 vCPU / 16 GB: it uses up to 3 cores and about 2 GB of memory (limit 4 GB) while
 it works, one picture at a time, with up to 8 waiting. An 800 x 560 picture takes about 2 to 3
-minutes; the largest it accepts (2 megapixels) about 10 to 12. Restarting the container clears the line.
+minutes; the largest it accepts (2 megapixels) about 10 to 12. Restarting the container clears the line,
+and a job stops by itself about 3 minutes after its page is closed.
 
 **Turn it on (VM):**
 ```bash
@@ -346,11 +348,15 @@ cp deploy/vm/docker-compose.imagio.yml /opt/imagio/supabase/
 # 3. Tell the app where it is, then start both.
 cd /opt/imagio/supabase
 echo 'UPSCALE_URL=http://imagio-upscaler:8200' >> imagio-app.env
-docker compose -p imagio -f docker-compose.yml -f docker-compose.imagio.yml up -d upscaler app
+docker compose -p imagio -f docker-compose.yml -f docker-compose.imagio.yml up -d upscaler
+docker compose -p imagio -f docker-compose.yml -f docker-compose.imagio.yml up -d --force-recreate app
 ```
+If Podman refuses the `cpus` or `mem_limit` lines (it can when run without root), remove them;
+`UPSCALE_THREADS` still keeps one core free.
+
 If you changed your copy of `docker-compose.imagio.yml`, add the `upscaler` part to it by hand in step 2.
 
-**Turn it off:** remove the `UPSCALE_URL` line, run the last command with only `app`, then
+**Turn it off:** remove the `UPSCALE_URL` line, run the last command again, then
 `docker stop imagio-upscaler`.
 
 **Logs:** `docker logs imagio-upscaler`

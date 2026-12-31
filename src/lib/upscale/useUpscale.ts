@@ -27,6 +27,21 @@ async function call(path: string, init: RequestInit = {}): Promise<Response> {
   throw Object.assign(new Error(typeof data.error === "string" ? data.error : "The image couldn't be upscaled. Try again."), { status: res.status });
 }
 
+/** Tries again after a short network drop, which shouldn't lose minutes of work. A clear "no" from the server ends it. */
+async function patiently<T>(work: () => Promise<T>, live: () => boolean, tries = 5): Promise<T> {
+  for (let i = 1; ; i++) {
+    try {
+      return await work();
+    } catch (e) {
+      const status = (e as { status?: number }).status;
+      if ((status && status < 500) || i >= tries || !live()) throw e;
+      await new Promise((r) => setTimeout(r, POLL_MS));
+    }
+  }
+}
+
+const discard = (id: string) => void call(`/${id}`, { method: "DELETE", keepalive: true }).catch(() => {});
+
 /** Whether this server can upscale: null while checking. */
 export function useUpscaleAvailable(enabled = true): boolean | null {
   const [available, setAvailable] = useState<boolean | null>(null);
@@ -48,6 +63,7 @@ export function useUpscaleAvailable(enabled = true): boolean | null {
 export function useUpscale() {
   const [state, setState] = useState<UpscaleState>({ step: "idle" });
   const run = useRef<{ id: string; live: boolean } | null>(null);
+  const mounted = useRef(false);
   const madeUrl = useRef("");
 
   const stop = useCallback(() => {
@@ -57,10 +73,16 @@ export function useUpscale() {
     madeUrl.current = "";
     if (!r) return;
     r.live = false;
-    if (r.id) void call(`/${r.id}`, { method: "DELETE", keepalive: true }).catch(() => {});
+    if (r.id) discard(r.id);
   }, []);
 
-  useEffect(() => stop, [stop]);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      stop();
+    };
+  }, [stop]);
 
   const reset = useCallback(() => {
     stop();
@@ -68,38 +90,34 @@ export function useUpscale() {
   }, [stop]);
 
   const start = useCallback(
-    async (image: Blob, scale: Scale) => {
+    async (getImage: () => Blob | Promise<Blob>, scale: Scale) => {
+      if (!mounted.current) return;
       stop();
       const me = { id: "", live: true };
       run.current = me;
       setState({ step: "running", progress: 0, eta: null, ahead: 0 });
       try {
+        const image = await getImage();
+        if (!me.live) return;
         let job = (await (await call(`?scale=${scale}`, { method: "POST", body: image })).json()) as JobStatus;
         me.id = job.id;
         // Stopped while the image was still being sent.
-        if (!me.live) return void call(`/${job.id}`, { method: "DELETE" }).catch(() => {});
-        let misses = 0;
+        if (!me.live) return discard(job.id);
         while (job.status !== "done") {
           if (job.status === "failed") throw new Error("The image couldn't be upscaled. Try again, or try another image.");
           setState({ step: "running", progress: job.progress, eta: job.eta, ahead: job.ahead });
           await new Promise((r) => setTimeout(r, POLL_MS));
           if (!me.live) return;
-          try {
-            job = (await (await call(`/${me.id}`)).json()) as JobStatus;
-            misses = 0;
-          } catch (e) {
-            // A short network drop shouldn't lose minutes of work; a clear "no" from the server ends it.
-            const status = (e as { status?: number }).status;
-            if ((status && status < 500) || ++misses >= 5) throw e;
-          }
+          job = await patiently(async () => (await call(`/${me.id}`)).json() as Promise<JobStatus>, () => me.live);
           if (!me.live) return;
         }
-        const blob = await (await call(`/${me.id}/result`)).blob();
+        const blob = await patiently(async () => (await call(`/${me.id}/result`)).blob(), () => me.live);
         if (!me.live) return;
         madeUrl.current = URL.createObjectURL(blob);
         setState({ step: "done", blob, url: madeUrl.current });
       } catch (e) {
         if (!me.live) return;
+        if (me.id) discard(me.id);
         setState({ step: "error", message: e instanceof TypeError ? LOST : (e as Error).message });
       }
     },

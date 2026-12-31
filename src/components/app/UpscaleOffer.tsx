@@ -15,22 +15,13 @@ export function UpscaleOffer({ size, preview, getImage, onUse, disabled }: { siz
   const available = useUpscaleAvailable(scale !== null);
   const { state, start, reset } = useUpscale();
   const [dismissed, setDismissed] = useState(false);
-  const [problem, setProblem] = useState("");
   if (!scale || !available || dismissed) return null;
 
-  const begin = async () => {
-    setProblem("");
-    try {
-      await start(await getImage(), scale);
-    } catch {
-      setProblem("The image couldn't be opened. Upload it again to upscale it.");
-    }
-  };
   const keep = () => {
     reset();
     setDismissed(true);
   };
-  const error = problem || (state.step === "error" ? state.message : "");
+  const error = state.step === "error" ? state.message : "";
 
   return (
     <section aria-label="Upscale this image" className="space-y-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3">
@@ -51,7 +42,7 @@ export function UpscaleOffer({ size, preview, getImage, onUse, disabled }: { siz
             Use sharper image
           </Button>
         ) : (
-          state.step !== "running" && <Button onClick={begin}>{error ? "Try again" : `Upscale ${scale}x`}</Button>
+          state.step !== "running" && <Button onClick={() => start(getImage, scale)}>{error ? "Try again" : `Upscale ${scale}x`}</Button>
         )}
         <Button variant="ghost" onClick={keep}>
           {state.step === "running" ? "Cancel" : "Keep original"}

@@ -164,7 +164,7 @@ export function UpscaleStudio() {
               </a>
             </div>
           ) : (
-            <Button onClick={() => start(picture.file, scale)} disabled={!available}>
+            <Button onClick={() => start(() => picture.file, scale)} disabled={!available}>
               {available === null && <Spinner />}
               Upscale
             </Button>

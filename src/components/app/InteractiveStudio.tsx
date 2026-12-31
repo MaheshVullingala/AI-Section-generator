@@ -518,8 +518,8 @@ export function InteractiveStudio() {
                 preview={imgSrc}
                 getImage={async () => {
                   if (fileRef.current) return fileRef.current;
-                  const res = await fetch(cfg.src);
-                  if (!res.ok) throw new Error("The image couldn't be opened.");
+                  const res = await fetch(cfg.src).catch(() => null);
+                  if (!res?.ok) throw new Error("The image couldn't be opened. Upload it again to upscale it.");
                   return res.blob();
                 }}
                 onUse={applyUpscaled}

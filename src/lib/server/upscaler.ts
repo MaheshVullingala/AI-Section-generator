@@ -17,10 +17,15 @@ export async function upscalerReady(): Promise<boolean> {
 export async function callUpscaler(path: string, init: { method?: string; body?: ArrayBuffer } = {}): Promise<Response> {
   if (!base()) return Response.json({ error: OFF }, { status: 503 });
   let res: Response;
+  // The limit is for getting an answer. A large picture may take longer than that to download.
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 60_000);
   try {
-    res = await fetch(`${base()}${path}`, { ...init, cache: "no-store", signal: AbortSignal.timeout(60_000) });
+    res = await fetch(`${base()}${path}`, { ...init, cache: "no-store", signal: ctl.signal });
   } catch {
     return Response.json({ error: DOWN }, { status: 502 });
+  } finally {
+    clearTimeout(timer);
   }
   const headers = { "Content-Type": res.headers.get("content-type") ?? "application/json", "Cache-Control": "no-store" };
   return new Response(res.body, { status: res.status, headers });

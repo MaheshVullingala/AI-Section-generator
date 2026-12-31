@@ -16,7 +16,7 @@ from urllib.parse import parse_qs, urlparse
 
 import ncnn
 import numpy as np
-from PIL import Image, ImageOps
+from PIL import Image, ImageCms, ImageOps
 
 MODEL = os.environ.get("UPSCALE_MODEL", "/app/model/realesrgan-x4plus")
 THREADS = int(os.environ.get("UPSCALE_THREADS", "3"))
@@ -26,6 +26,8 @@ MAX_PIXELS = 2_000_000  # about 12 minutes of work on 3 cores
 MAX_WAITING = 8
 KEEP_DONE = 8  # finished results held in memory, oldest dropped first
 KEEP_SECONDS = 3600
+GONE_SECONDS = 180  # nobody has asked about a job for this long: the page was closed
+MAX_SIDE = 65_000  # what a JPEG can hold
 TILE, PAD, NET = 140, 12, 4
 
 Image.MAX_IMAGE_PIXELS = 50_000_000
@@ -54,11 +56,29 @@ class Job:
         self.stop = False
         self.result = b""
         self.type = ""
-        self.touched = time.time()
+        self.touched = self.seen = time.time()
+
+    @property
+    def abandoned(self):
+        return self.stop or time.time() - self.seen > GONE_SECONDS
 
     @property
     def left(self):
         return (self.tiles - self.done) if self.status in ("waiting", "working") else 0
+
+
+def to_srgb(im):
+    """Plain sRGB, so colours don't shift when the picture's own colour profile is left behind."""
+    if im.mode.startswith("I"):  # 16-bit greyscale
+        return Image.fromarray((np.asarray(im).astype(np.uint32) >> 8).clip(0, 255).astype(np.uint8)).convert("RGB")
+    profile = im.info.get("icc_profile")
+    if profile:
+        try:
+            base = im if im.mode in ("RGB", "CMYK", "L") else im.convert("RGB")
+            return ImageCms.profileToProfile(base, ImageCms.ImageCmsProfile(io.BytesIO(profile)), ImageCms.createProfile("sRGB"), outputMode="RGB")
+        except (ImageCms.PyCMSError, OSError):
+            pass
+    return im.convert("RGB")
 
 
 def read_image(data):
@@ -72,13 +92,13 @@ def read_image(data):
         if min(im.size) < 16:
             raise Refused(400, "This image is too small to upscale.")
         im = ImageOps.exif_transpose(im)
-        rgba = im.convert("RGBA")
+        alpha = im.convert("RGBA").getchannel("A") if "A" in im.getbands() or "transparency" in im.info else None
+        rgb = to_srgb(im)
     except Refused:
         raise
     except Exception:
         raise Refused(400, "That image couldn't be read. Try saving it as a PNG or JPG first.") from None
-    alpha = rgba.getchannel("A")
-    return rgba.convert("RGB"), (None if alpha.getextrema()[0] == 255 else alpha)
+    return rgb, (alpha if alpha and alpha.getextrema()[0] < 255 else None)
 
 
 def load_net():
@@ -99,17 +119,23 @@ def upscale(net, job):
     pad = np.pad(im, ((PAD, PAD), (PAD, PAD), (0, 0)), "reflect")
     for y in range(0, h, TILE):
         for x in range(0, w, TILE):
-            if job.stop:
+            if job.abandoned:
                 return None
             began = time.time()
             th, tw = min(TILE, h - y), min(TILE, w - x)
             tile = pad[y : y + th + 2 * PAD, x : x + tw + 2 * PAD].astype(np.float32) / 255
             ex = net.create_extractor()
-            ex.input("data", ncnn.Mat(np.ascontiguousarray(tile.transpose(2, 0, 1))).clone())
+            # Mat borrows the array's memory, so the array must stay alive (named) until it is copied.
+            planes = np.ascontiguousarray(tile.transpose(2, 0, 1))
+            ex.input("data", ncnn.Mat(planes).clone())
             code, res = ex.extract("output")
             if code:
                 raise RuntimeError(f"model returned {code}")
             res = np.array(res).transpose(1, 2, 0)[PAD * NET : (PAD + th) * NET, PAD * NET : (PAD + tw) * NET]
+            # Shrunk back down, the result must look like the original. Never hand over a garbled picture.
+            small = res.reshape(th, NET, tw, NET, 3).mean((1, 3))
+            if not np.abs(small - tile[PAD : PAD + th, PAD : PAD + tw]).mean() < 0.15:
+                raise RuntimeError("the result doesn't match the original")
             out[y * NET : (y + th) * NET, x * NET : (x + tw) * NET] = (res.clip(0, 1) * 255 + 0.5).astype(np.uint8)
             job.done += 1
             if th == TILE and tw == TILE:
@@ -131,6 +157,7 @@ def work():
     net = load_net()
     while True:
         with cond:
+            tidy()
             job = next((j for j in jobs.values() if j.status == "waiting"), None)
             if not job:
                 cond.wait()
@@ -141,6 +168,8 @@ def work():
             if made:
                 job.result, job.type = made
                 job.status = "done"
+            else:
+                job.stop = True
         except Exception:
             log.exception("job failed")
             job.status = "failed"
@@ -155,6 +184,7 @@ def tidy():
     old = time.time() - KEEP_SECONDS
     ended = [j for j in jobs.values() if j.status in ("done", "failed")]
     drop = [j for j in ended if j.touched < old] + ended[: max(0, len(ended) - KEEP_DONE)]
+    drop += [j for j in jobs.values() if j.stop or (j.status == "waiting" and j.abandoned)]
     for j in drop:
         jobs.pop(j.id, None)
 
@@ -179,14 +209,21 @@ def status(job):
     }
 
 
+def check_room():
+    """Call with the lock held."""
+    tidy()
+    if sum(j.status == "waiting" for j in jobs.values()) >= MAX_WAITING:
+        raise Refused(429, "Several images are already waiting to be upscaled. Try again in a few minutes.")
+
+
 def add(data, scale):
     with cond:
-        full = sum(j.status == "waiting" for j in jobs.values()) >= MAX_WAITING
-    if full:
-        raise Refused(429, "Several images are already waiting to be upscaled. Try again in a few minutes.")
+        check_room()
     job = Job(*read_image(data), scale)
+    if max(job.width, job.height) > MAX_SIDE:
+        raise Refused(413, "This image is too long to upscale this much.")
     with cond:
-        tidy()
+        check_room()
         jobs[job.id] = job
         cond.notify_all()
         return status(job)
@@ -209,7 +246,9 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Connection", "close")
             self.close_connection = True
         self.end_headers()
-        self.wfile.write(data)
+        # In pieces, so the time limit is per piece: a slow connection still gets a large picture.
+        for i in range(0, len(data), 65536):
+            self.wfile.write(data[i : i + 65536])
 
     def job(self, tail=""):
         m = re.fullmatch(r"/jobs/([0-9a-f]{32})" + tail, urlparse(self.path).path)
@@ -229,6 +268,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.send(200, job.result, job.type)
         elif job := self.job():
             with cond:
+                job.seen = time.time()
                 body = status(job)
             self.send(200, body)
 
