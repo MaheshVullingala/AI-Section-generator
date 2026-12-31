@@ -1,4 +1,5 @@
 "use client";
+import { same } from "../merge";
 import { store } from "../storage";
 import { uid } from "../tokens";
 import type { Project, Section } from "../types";
@@ -41,10 +42,14 @@ export async function approve(section: Section, project: Project, by: string, no
   if (!review) throw new Error("This section isn't in review.");
   const v = section.versions.find((x) => x.id === review.versionId);
   if (!v?.scene) throw new Error("The version under review no longer exists. Send the section for review again.");
-  const existing = review.templateId ? await store.getTemplate(review.templateId) : null;
+  // The id comes from the section, so trying again after a half-finished approval finds the template it already made.
+  const id = review.templateId ?? `tpl_${section.id}`;
+  const existing = await store.getTemplate(id);
+  const last = existing && latestVersion(existing);
+  const already = !!last && review.status !== "approved" && last.sourceVersionId === v.id && same(last.slots, review.slots) && last.approvedAt >= review.submittedAt;
   const now = Date.now();
   const tv: TemplateVersion = {
-    version: (existing?.versions.length ?? 0) + 1,
+    version: already ? last.version : (existing?.versions.length ?? 0) + 1,
     sourceVersionId: v.id,
     scene: v.scene,
     designSystem: project.designSystem,
@@ -55,9 +60,9 @@ export async function approve(section: Section, project: Project, by: string, no
     notes: note || undefined,
   };
   const template: Template = existing
-    ? { ...existing, title: review.title, description: review.description, tags: review.tags, projectName: project.name, status: "approved", versions: [...existing.versions, tv], updatedAt: now }
+    ? { ...existing, title: review.title, description: review.description, tags: review.tags, projectName: project.name, status: "approved", versions: already ? existing.versions : [...existing.versions, tv] }
     : {
-        id: uid("tpl"),
+        id,
         title: review.title,
         description: review.description,
         tags: review.tags,

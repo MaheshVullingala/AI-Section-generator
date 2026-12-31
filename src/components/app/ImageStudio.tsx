@@ -1,10 +1,12 @@
 "use client";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
+import { useState } from "react";
 import { cx } from "../ui";
 import { Shell } from "./Shell";
 import { InteractiveStudio } from "./InteractiveStudio";
 import { ThumbnailStudio } from "./ThumbnailStudio";
+import { UpscaleStudio } from "./UpscaleStudio";
 
 /**
  * Image studio: one page for the image tools, one tab each. Add a tool by adding a
@@ -15,12 +17,16 @@ import { ThumbnailStudio } from "./ThumbnailStudio";
 const TABS = [
   { id: "thumbnails", label: "Thumbnails" },
   { id: "interactive", label: "Interactive images" },
+  { id: "upscale", label: "Upscale" },
 ] as const;
 type TabId = (typeof TABS)[number]["id"];
 
 export function ImageStudio() {
   const param = useSearchParams().get("tab");
   const tab: TabId = TABS.some((t) => t.id === param) ? (param as TabId) : "thumbnails";
+  // A tab stays in place once opened, so switching tabs never empties the other one.
+  const [opened, setOpened] = useState<TabId[]>([tab]);
+  if (!opened.includes(tab)) setOpened([...opened, tab]);
   return (
     <Shell
       crumbs={[{ label: "Image studio" }]}
@@ -44,10 +50,11 @@ export function ImageStudio() {
         </nav>
       }
     >
-      <div className="flex flex-col lg:h-[calc(100dvh-7rem)] lg:min-h-[560px] xl:h-[calc(100dvh-4rem)]">
-        {tab === "thumbnails" && <ThumbnailStudio />}
-        {tab === "interactive" && <InteractiveStudio />}
-      </div>
+      {TABS.filter((t) => opened.includes(t.id)).map((t) => (
+        <div key={t.id} className={t.id === tab ? "flex flex-col lg:h-[calc(100dvh-7rem)] lg:min-h-[560px] xl:h-[calc(100dvh-4rem)]" : "hidden"}>
+          {t.id === "thumbnails" ? <ThumbnailStudio /> : t.id === "interactive" ? <InteractiveStudio /> : <UpscaleStudio />}
+        </div>
+      ))}
     </Shell>
   );
 }

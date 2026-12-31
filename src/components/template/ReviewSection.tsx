@@ -2,7 +2,10 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useAutosave } from "@/lib/autosave";
+import { whileBusy } from "@/lib/unsaved";
 import { compileScene, walk } from "@/lib/scene/compile";
+import { same } from "@/lib/merge";
 import { findNode, findParent } from "@/lib/scene/ops";
 import type { Scene, SceneNode } from "@/lib/scene/types";
 import { store } from "@/lib/storage";
@@ -15,8 +18,9 @@ import { addComment, approve, requestChanges, reviewBadge } from "@/lib/template
 import type { Project, Section } from "@/lib/types";
 import { useRole } from "../app/AuthGate";
 import { Shell, timeAgo } from "../app/Shell";
+import { errorText, LoadFailed, SaveFailed, SaveNote } from "../app/Status";
 import { Preview } from "../Preview";
-import { Button, Card, Input, Spinner, Textarea, cx } from "../ui";
+import { Button, Card, Input, Spinner, Textarea, cx, NumberInput } from "../ui";
 import { TemplateFiller } from "./TemplateFiller";
 
 const TONES = {
@@ -24,7 +28,7 @@ const TONES = {
   red: "bg-red-100 text-red-700",
   green: "bg-emerald-100 text-emerald-800",
   slate: "bg-slate-100 text-slate-700",
-  blue: "bg-sky-100 text-sky-800",
+  blue: "bg-indigo-100 text-indigo-800",
 };
 export function Badge({ label, tone }: { label: string; tone: keyof typeof TONES }) {
   return <span className={cx("rounded-full px-2.5 py-0.5 text-xs font-medium", TONES[tone])}>{label}</span>;
@@ -46,34 +50,42 @@ export function ReviewSection({ sectionId }: { sectionId: string }) {
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [loadError, setLoadError] = useState("");
   const [testContent, setTestContent] = useState<FillContent>(emptyContent);
   const [testing, setTesting] = useState<{ done: number; total: number } | null>(null);
   const [acceptProblems, setAcceptProblems] = useState(false);
   const sectionRef = useRef<Section | null>(null);
-  const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     let live = true;
-    store.getSection(sectionId).then(async (s) => {
+    (async () => {
+      const s = await store.getSection(sectionId);
       const p = s ? await store.getProject(s.projectId) : null;
       if (!live) return;
       sectionRef.current = s;
       setSection(s);
       setProject(p);
-    });
+    })().catch((e) => live && setLoadError(errorText(e)));
     return () => {
       live = false;
     };
   }, [sectionId]);
 
-  const persist = useCallback((next: Section, now = false) => {
-    sectionRef.current = next;
-    setSection(next);
-    if (saveTimer.current) clearTimeout(saveTimer.current);
-    const save = () => store.saveSection(next).catch((e) => setError(e instanceof Error ? e.message : String(e)));
-    if (now) return save();
-    saveTimer.current = setTimeout(save, 600);
+  const onSaved = useCallback((stored: Section, sent: Section) => {
+    if (sectionRef.current !== sent) return;
+    sectionRef.current = stored;
+    setSection(stored);
   }, []);
+  const { saver, status } = useAutosave<Section>(store.saveSection, onSaved);
+  /** Shows and stores the section, right away or after a pause in typing. */
+  const persist = useCallback(
+    (next: Section, now = false) => {
+      sectionRef.current = next;
+      setSection(next);
+      return saver.queue(next, now ? 0 : 600);
+    },
+    [saver],
+  );
   const updateReview = useCallback(
     (fn: (r: SectionReview) => SectionReview) => {
       const cur = sectionRef.current;
@@ -89,20 +101,21 @@ export function ReviewSection({ sectionId }: { sectionId: string }) {
   const asked = useRef(false);
   const askClaude = useCallback(async () => {
     const cur = sectionRef.current;
+    const sent = cur?.review?.slots;
     const sc = cur?.review && cur.versions.find((v) => v.id === cur.review!.versionId)?.scene;
     if (!cur?.review || !sc) return;
     setClaude("busy");
     setClaudeError("");
     try {
-      const res = await fetch("/api/template-slots", {
+      const res = await whileBusy(fetch("/api/template-slots", {
         method: "POST",
         headers: { "Content-Type": "application/json", ...(await authHeaders()) },
         body: JSON.stringify({ scene: sc, slots: cur.review.slots }),
-      });
+      }));
       const data = (await res.json().catch(() => ({}))) as { slots?: TemplateSlots; notes?: string[]; error?: string };
       if (!res.ok || !data.slots) throw new Error(data.error || `Request failed (${res.status})`);
-      // Keep the reviewer's own background, animation and brand choices.
-      updateReview((r) => ({ ...r, slots: { ...r.slots, fields: data.slots!.fields, groups: data.slots!.groups }, notes: data.notes, claudeChecked: true }));
+      // Keep the reviewer's own background, animation and brand choices, and every field or group they changed while this ran.
+      updateReview((r) => ({ ...r, slots: cleanSlots(withReviewerEdits(sent!, r.slots, data.slots!), sc), notes: data.notes, claudeChecked: true }));
       setClaude("idle");
     } catch (e) {
       setClaude("error");
@@ -128,6 +141,7 @@ export function ReviewSection({ sectionId }: { sectionId: string }) {
       ? { version: 0, sourceVersionId: version.id, scene, designSystem: project.designSystem, breakpoints: specBps?.length ? specBps : project.designSystem.breakpoints, slots: reviewSlots, approvedBy: "", approvedAt: 0 }
       : null;
 
+  if (loadError) return <LoadFailed error={loadError} />;
   if (section === undefined) return <Shell>Loading…</Shell>;
   if (!section || !project)
     return (
@@ -161,6 +175,16 @@ export function ReviewSection({ sectionId }: { sectionId: string }) {
   const canApprove = checklistDone && testsOk && (slots.fields.length > 0 || slots.groups.length > 0) && !!review.title.trim();
   const versionNo = section.versions.findIndex((v) => v.id === version.id) + 1;
 
+  /** Stores a decision or comment right away. The note is only cleared once it's stored. */
+  const decide = async (next: Section) => {
+    const before = sectionRef.current!;
+    if (await persist(next, true)) return setNote("");
+    // Not stored: take it back off the screen, so it doesn't look done and isn't added twice.
+    const why = saver.getStatus().error;
+    saver.cancel();
+    persist({ ...sectionRef.current!, review: { ...sectionRef.current!.review!, status: before.review!.status, comments: before.review!.comments } });
+    throw new Error(`That wasn't saved, so your note is still here. ${why}`);
+  };
   const act = async (fn: () => Promise<void>) => {
     setBusy(true);
     setError("");
@@ -178,9 +202,12 @@ export function ReviewSection({ sectionId }: { sectionId: string }) {
       wide
       crumbs={[{ label: "Review", href: "/review" }, { label: review.title || section.title }]}
       actions={
-        <Link href={`/s/${section.id}`} className="rounded-full px-3 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-100 hover:text-indigo-600">
-          Open section
-        </Link>
+        <>
+          <SaveNote status={status} />
+          <Link href={`/s/${section.id}`} className="rounded-full px-3 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-100 hover:text-indigo-600">
+            Open section
+          </Link>
+        </>
       }
     >
       <div className="flex flex-wrap items-center gap-3 border-b border-slate-200 bg-white/70 px-4 py-2.5">
@@ -202,7 +229,8 @@ export function ReviewSection({ sectionId }: { sectionId: string }) {
           ))}
         </div>
       </div>
-      {error && <p className="mx-4 mt-3 rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
+      <SaveFailed status={status} onRetry={saver.flush} className="mx-4 mt-3" />
+      {error && <p role="alert" className="mx-4 mt-3 rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
 
       {view === "test" ? (
         <>
@@ -354,7 +382,8 @@ export function ReviewSection({ sectionId }: { sectionId: string }) {
                     title={canApprove ? "" : "Run the item tests, tick every checklist item, name the template and keep at least one editable field"}
                     onClick={() =>
                       act(async () => {
-                        if (saveTimer.current) clearTimeout(saveTimer.current);
+                        // Everything on screen has to be stored before it's published.
+                        if (!(await saver.flush())) throw new Error("Your latest changes couldn't be saved, so nothing was published. Try again.");
                         const { template } = await approve(sectionRef.current!, project, role.email || "admin", note.trim());
                         router.push(`/templates?t=${template.id}`);
                       })
@@ -369,8 +398,7 @@ export function ReviewSection({ sectionId }: { sectionId: string }) {
                     disabled={busy || !note.trim()}
                     onClick={() =>
                       act(async () => {
-                        await persist(requestChanges(sectionRef.current!, role.email || "admin", note.trim()), true);
-                        setNote("");
+                        await decide(requestChanges(sectionRef.current!, role.email || "admin", note.trim()));
                       })
                     }
                   >
@@ -382,8 +410,7 @@ export function ReviewSection({ sectionId }: { sectionId: string }) {
                   disabled={busy || !note.trim()}
                   onClick={() =>
                     act(async () => {
-                      await persist(addComment(sectionRef.current!, role.email || "admin", note.trim()), true);
-                      setNote("");
+                      await decide(addComment(sectionRef.current!, role.email || "admin", note.trim()));
                     })
                   }
                 >
@@ -398,6 +425,19 @@ export function ReviewSection({ sectionId }: { sectionId: string }) {
       )}
     </Shell>
   );
+}
+
+/** The AI's fields and groups, with whatever the reviewer changed, added or locked since it was asked put back on top. */
+function withReviewerEdits(asked: TemplateSlots, now: TemplateSlots, ai: TemplateSlots): TemplateSlots {
+  const pick = <T,>(a: T[], n: T[], x: T[], key: (v: T) => string): T[] => {
+    const before = new Map(a.map((v) => [key(v), v]));
+    const current = new Map(n.map((v) => [key(v), v]));
+    const touched = (k: string) => !same(before.get(k), current.get(k));
+    const out = x.flatMap((v) => (touched(key(v)) ? (current.has(key(v)) ? [current.get(key(v))!] : []) : [v]));
+    const has = new Set(out.map(key));
+    return [...out, ...n.filter((v) => touched(key(v)) && !has.has(key(v)))];
+  };
+  return { ...now, fields: pick(asked.fields, now.fields, ai.fields, fieldKey), groups: pick(asked.groups, now.groups, ai.groups, (g) => g.id) };
 }
 
 function TagInput({ tags, onChange }: { tags: string[]; onChange: (t: string[]) => void }) {
@@ -507,7 +547,7 @@ function FieldsCard({ scene, slots, onSlots, selected, onSelect }: { scene: Scen
               <div className="mt-1.5 flex items-center gap-3 pl-1 text-[11px] text-slate-600">
                 <label className="flex items-center gap-1">
                   Max
-                  <input type="number" min={1} max={5000} value={f.maxChars ?? ""} onChange={(e) => set(fieldKey(f), { maxChars: e.target.value ? Number(e.target.value) : undefined })} className="w-16 rounded border border-slate-300 px-1 py-0.5" />
+                  <NumberInput min={1} max={5000} value={f.maxChars} onCommit={(maxChars) => set(fieldKey(f), { maxChars })} onClear={() => set(fieldKey(f), { maxChars: undefined })} className="w-20 px-1.5 py-0.5 text-xs" />
                   chars
                 </label>
                 {f.kind === "text" && (
@@ -555,11 +595,11 @@ function GroupsCard({ scene, slots, onSlots, onSelect }: { scene: Scene; slots: 
               </label>
               <label className="flex items-center gap-1">
                 Min
-                <input type="number" min={0} max={24} value={g.min} onChange={(e) => set(g.id, { min: Number(e.target.value) })} className="w-12 rounded border border-slate-300 px-1 py-0.5" />
+                <NumberInput min={0} max={g.max} value={g.min} onCommit={(min) => set(g.id, { min })} className="w-14 px-1.5 py-0.5 text-xs" />
               </label>
               <label className="flex items-center gap-1">
                 Max
-                <input type="number" min={1} max={24} value={g.max} onChange={(e) => set(g.id, { max: Number(e.target.value) })} className="w-12 rounded border border-slate-300 px-1 py-0.5" />
+                <NumberInput min={Math.max(1, g.min)} max={24} value={g.max} onCommit={(max) => set(g.id, { max })} className="w-14 px-1.5 py-0.5 text-xs" />
               </label>
             </div>
             <p className="text-[11px] text-slate-500">

@@ -20,7 +20,7 @@ import {
 import { vidyardId } from "@/lib/thumbs/vidyard";
 import { makeZip } from "@/lib/thumbs/zip";
 import { fileStem, uniqueNames } from "@/lib/fileName";
-import { Button, Chip, Input, Select, Spinner, cx } from "../ui";
+import { Button, Chip, Input, Select, Spinner, cx, dialogRoot } from "../ui";
 import { FileNameFields, useNaming } from "./FileNameFields";
 
 interface Item {
@@ -602,7 +602,7 @@ export function ThumbnailStudio() {
             <Output item={active} size={zoomSize} graded={!compare} />
           </div>
         </div>,
-        document.body,
+        dialogRoot(),
       )}
     </div>
   );

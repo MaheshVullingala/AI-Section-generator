@@ -4,7 +4,7 @@ import { BRAND_ELEMENTS } from "@/lib/brand/elements";
 import { parseCssVariables, parseTokensJson, tokensToCss } from "@/lib/tokens";
 import type { DesignSystem } from "@/lib/types";
 import { BreakpointEditor } from "./BreakpointEditor";
-import { Button, Card, Field, Input, Textarea, cx } from "./ui";
+import { Button, Card, DraftInput, Field, Input, Textarea, cx } from "./ui";
 
 type Tab = "form" | "json" | "css" | "upload";
 type MapKey = "colors" | "fonts" | "spacing" | "radii" | "shadows";
@@ -29,6 +29,13 @@ function TokenGroup({
   onChange: (v: Record<string, string>) => void;
 }) {
   const entries = Object.entries(values);
+  let free = entries.length + 1;
+  while (`new-${free}` in values) free++;
+  const rename = (i: number, name: string) => {
+    const k = name.trim();
+    // A name that's taken would replace the other token, so the old name stays.
+    if (k && !(k in values)) set(i, k, entries[i][1]);
+  };
   const set = (i: number, k: string, v: string) => {
     const next = entries.map((e, j) => (j === i ? [k, v] : e));
     onChange(Object.fromEntries(next));
@@ -47,7 +54,7 @@ function TokenGroup({
               className="h-9 w-10 shrink-0 cursor-pointer rounded border border-slate-300"
             />
           )}
-          <Input aria-label={`${label} name`} value={k} onChange={(e) => set(i, e.target.value, v)} className="max-w-44" />
+          <DraftInput aria-label={`${label} name`} value={k} onCommit={(name) => rename(i, name)} className="max-w-44" />
           <Input aria-label={`${k} value`} value={v} onChange={(e) => set(i, k, e.target.value)} />
           <Button
             variant="danger"
@@ -59,10 +66,26 @@ function TokenGroup({
           </Button>
         </div>
       ))}
-      <Button variant="ghost" type="button" onClick={() => onChange({ ...values, [`new-${entries.length + 1}`]: "" })}>
+      <Button variant="ghost" type="button" onClick={() => onChange({ ...values, [`new-${free}`]: "" })}>
         + Add
       </Button>
     </fieldset>
+  );
+}
+
+/** Font links, one per line. Keeps the text as typed (new lines included) while it's being edited. */
+function FontLinks({ value, onChange, ...props }: { value: string[]; onChange: (v: string[]) => void; "aria-describedby"?: string }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  return (
+    <Textarea
+      {...props}
+      value={draft ?? value.join("\n")}
+      onChange={(e) => {
+        setDraft(e.target.value);
+        onChange(e.target.value.split("\n").map((s) => s.trim()).filter(Boolean));
+      }}
+      onBlur={() => setDraft(null)}
+    />
   );
 }
 
@@ -143,10 +166,7 @@ export function DesignSystemEditor({ value, onChange }: { value: DesignSystem; o
             />
           ))}
           <Field label="Font stylesheet URLs" help="One per line, e.g. a Google Fonts CSS link. Added to exports.">
-            <Textarea
-              value={value.fontImports.join("\n")}
-              onChange={(e) => onChange({ ...value, fontImports: e.target.value.split("\n").map((s) => s.trim()).filter(Boolean) })}
-            />
+            <FontLinks value={value.fontImports} onChange={(fontImports) => onChange({ ...value, fontImports })} />
           </Field>
           {value.typography.length > 0 && (
             <div className="text-sm text-slate-600">
@@ -199,10 +219,10 @@ export function DesignSystemEditor({ value, onChange }: { value: DesignSystem; o
       )}
 
       <div className="grid gap-6 md:grid-cols-2">
-        <Field label="Default breakpoints" help="Used for every section unless changed in the brief.">
+        <Field group label="Default breakpoints" help="Used for every section unless changed in the brief.">
           <BreakpointEditor value={value.breakpoints} onChange={(breakpoints) => onChange({ ...value, breakpoints })} />
         </Field>
-        <Field label="Brand elements" help="Brand graphics people can add to designs from the chat. Each one can animate.">
+        <Field group label="Brand elements" help="Brand graphics people can add to designs from the chat. Each one can animate.">
           <div className="space-y-1.5">
             {BRAND_ELEMENTS.map((el) => {
               const on = value.brandElements?.includes(el.id) ?? false;

@@ -1,19 +1,57 @@
-import type { CallUsage } from "../claude";
+import { usageOf, type CallUsage } from "../claude";
 import type { Allowance } from "../types";
 import type { Member } from "./auth";
 
-/**
- * The caller's allowance for this month, or null when there's nothing to enforce
- * (local-only mode, or the usage tables aren't set up yet, which is logged).
- */
-export async function getAllowance(member: Member): Promise<Allowance | null> {
-  if (!member) return null;
+/** The usage functions aren't in this database (yet), so there is no budget to enforce. */
+const notSetUp = (code?: string) => code === "PGRST202" || code === "42883";
+
+async function readAllowance(member: NonNullable<Member>): Promise<{ allowance: Allowance | null; failed: boolean }> {
   const { data, error } = await member.db.schema("section_gen").rpc("my_allowance");
   if (error) {
     console.error(`[usage] couldn't read the allowance for ${member.email}: ${error.message}`);
-    return null;
+    return { allowance: null, failed: !notSetUp(error.code) };
   }
-  return data as Allowance;
+  return { allowance: data as Allowance, failed: false };
+}
+
+/**
+ * The caller's allowance for this month, or null when there's nothing to show
+ * (local-only mode, the usage tables aren't set up yet, or it couldn't be read, which is logged).
+ */
+export async function getAllowance(member: Member): Promise<Allowance | null> {
+  return member ? (await readAllowance(member)).allowance : null;
+}
+
+/**
+ * What requests still running are expected to cost, per person, so several sent together don't
+ * all see the same balance. Kept in memory: Imagio runs as one server. A request that never
+ * reports back stops counting after RESERVE_MS.
+ */
+const RESERVE_MS = 6 * 60_000;
+const running = new Map<string, Map<object, { usd: number; until: number }>>();
+
+function reservedUsd(email: string): number {
+  const mine = running.get(email);
+  let sum = 0;
+  for (const [key, r] of mine ?? []) {
+    if (r.until < Date.now()) mine!.delete(key);
+    else sum += r.usd;
+  }
+  if (mine && !mine.size) running.delete(email);
+  return sum;
+}
+
+function reserve(member: NonNullable<Member>, usd: number) {
+  const mine = running.get(member.email) ?? new Map();
+  mine.set(member, { usd: Math.max(0, usd), until: Date.now() + RESERVE_MS });
+  running.set(member.email, mine);
+}
+
+function release(member: Member) {
+  if (!member) return;
+  const mine = running.get(member.email);
+  mine?.delete(member);
+  if (mine && !mine.size) running.delete(member.email);
 }
 
 /**
@@ -45,10 +83,15 @@ export function isOverAllowance(a: Allowance | null, estimateUsd = 0): boolean {
 /**
  * Checks the allowance before a Claude call. Returns a 402 Response when it's used up, or when
  * what's left won't cover this request; the browser then offers to ask an admin for more.
+ * When the allowance can't be read, the request waits (503) instead of running unchecked.
  */
 export async function checkAllowance(member: Member, estimateUsd = 0): Promise<{ denied: Response } | { allowance: Allowance | null }> {
-  const allowance = await getAllowance(member);
-  if (isOverAllowance(allowance, estimateUsd)) {
+  if (!member) return { allowance: null };
+  let read = await readAllowance(member);
+  if (read.failed) read = await readAllowance(member);
+  if (read.failed) return { denied: Response.json({ error: "Your Imagio allowance couldn't be checked. Try again in a moment." }, { status: 503 }) };
+  const { allowance } = read;
+  if (isOverAllowance(allowance, estimateUsd + reservedUsd(member.email))) {
     const pending = (allowance?.pending_usd ?? 0) > 0;
     const usedUp = isOverAllowance(allowance);
     const what = usedUp ? "You've used this month's Imagio allowance." : "There isn't enough left of this month's Imagio allowance for this request.";
@@ -63,7 +106,28 @@ export async function checkAllowance(member: Member, estimateUsd = 0): Promise<{
       ),
     };
   }
+  reserve(member, estimateUsd);
   return { allowance };
+}
+
+/** Prices for a model name we don't know: the family it belongs to, or Sonnet, which most requests use. */
+function familyModel(name: string): string {
+  if (/opus/i.test(name)) return "claude-opus-5-5";
+  if (/haiku/i.test(name)) return "claude-haiku-5-5";
+  return "claude-sonnet-5-5";
+}
+
+/**
+ * A gateway may report its own name for a model, which has no price in our list. Count those calls at
+ * the price of the same model family, so budgets still fill up. The reported name is kept as it is.
+ */
+export function pricedUsage(u: CallUsage): CallUsage {
+  if (u.cost != null) return u;
+  const known = usageOf({
+    model: familyModel(u.model),
+    usage: { input_tokens: u.input, output_tokens: u.output, cache_read_input_tokens: u.cacheRead, cache_creation_input_tokens: u.cacheWrite },
+  } as Parameters<typeof usageOf>[0]);
+  return { ...u, cost: known.cost, cacheSavings: known.cacheSavings };
 }
 
 /**
@@ -74,10 +138,11 @@ export async function checkAllowance(member: Member, estimateUsd = 0): Promise<{
 export function usageRecorder(member: Member, ctx: { projectId?: string; sectionId?: string; premium?: boolean; label?: string }) {
   const pending: Promise<void>[] = [];
   let total = 0;
-  const onUsage = (u: CallUsage, label?: string) => {
+  const onUsage = (reported: CallUsage, label?: string) => {
+    const u = pricedUsage(reported);
     total += u.cost ?? 0;
     if (!member) return;
-    if (u.cost == null) console.warn(`[usage] no price for ${u.model}; recorded at $0`);
+    if (reported.cost == null) console.warn(`[usage] no price for "${u.model}"; counted at ${familyModel(u.model)} prices`);
     pending.push(
       (async () => {
         const { error } = await member.db.schema("section_gen").rpc("record_usage", {
@@ -102,6 +167,7 @@ export function usageRecorder(member: Member, ctx: { projectId?: string; section
     /** Saves the collected usage and returns the updated allowance (null when not tracked). */
     async flush(): Promise<Allowance | null> {
       await Promise.allSettled(pending);
+      release(member);
       return getAllowance(member);
     },
     get totalUsd() {

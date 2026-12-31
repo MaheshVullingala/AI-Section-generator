@@ -1,3 +1,4 @@
+import { splitList } from "./compile";
 import type { Scene, SceneNode } from "./types";
 
 export function findNode(scene: Scene, id: string): SceneNode | null {
@@ -91,12 +92,41 @@ function allIds(scene: Scene): Set<string> {
   return ids;
 }
 
-function cloneWithNewIds(n: SceneNode, taken: Set<string>): SceneNode {
+function cloneWithNewIds(n: SceneNode, taken: Set<string>, renamed: Map<string, string>): SceneNode {
   let id = `${n.id}-copy`;
   let i = 2;
   while (taken.has(id)) id = `${n.id}-copy${i++}`;
   taken.add(id);
-  return { ...structuredClone(n), id, children: n.children?.map((c) => cloneWithNewIds(c, taken)) };
+  renamed.set(n.id, id);
+  return { ...structuredClone(n), id, children: n.children?.map((c) => cloneWithNewIds(c, taken, renamed)) };
+}
+
+/** Custom CSS where every selector for a copied element also covers its copy. */
+function styleCopies(css: string, renamed: Map<string, string>): string {
+  // Selectors are the text before a "{". Comments and strings are stepped over.
+  let out = "";
+  let from = 0;
+  for (const m of css.matchAll(/\/\*[\s\S]*?(?:\*\/|$)|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[{};]/g)) {
+    const end = m.index + m[0].length;
+    if (m[0].startsWith("/*") && !css.slice(from, m.index).trim()) {
+      out += css.slice(from, end);
+      from = end;
+      continue;
+    }
+    if (m[0].length > 1) continue;
+    const text = css.slice(from, m.index);
+    from = end;
+    if (m[0] !== "{" || text.trim().startsWith("@")) {
+      out += text + m[0];
+      continue;
+    }
+    const copies = splitList(text).flatMap((sel) => {
+      const copy = sel.replace(/(\[[^\]]*\])|#([a-zA-Z0-9_-]+)/g, (all, attr, id) => (attr || !renamed.has(id) ? all : `#${renamed.get(id)}`)).trim();
+      return copy === sel.trim() ? [] : [copy];
+    });
+    out += `${copies.length ? `${text.trimEnd()}, ${copies.join(", ")} ` : text}{`;
+  }
+  return out + css.slice(from);
 }
 
 /** Duplicates a node right after itself. Returns the new scene and the copy's id. */
@@ -104,13 +134,14 @@ export function duplicateNode(scene: Scene, id: string): { scene: Scene; newId: 
   const parent = findParent(scene, id);
   const node = findNode(scene, id);
   if (!parent || !node) return { scene, newId: null };
-  const copy = cloneWithNewIds(node, allIds(scene));
+  const renamed = new Map<string, string>();
+  const copy = cloneWithNewIds(node, allIds(scene), renamed);
   const next = updateNode(scene, parent.id, (p) => {
     const kids = [...(p.children ?? [])];
     kids.splice(kids.findIndex((c) => c.id === id) + 1, 0, copy);
     return { ...p, children: kids };
   });
-  return { scene: next, newId: copy.id };
+  return { scene: next.customCss ? { ...next, customCss: styleCopies(next.customCss, renamed) } : next, newId: copy.id };
 }
 
 export function moveNode(scene: Scene, id: string, dir: -1 | 1): Scene {

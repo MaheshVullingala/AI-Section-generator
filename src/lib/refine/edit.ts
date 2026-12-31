@@ -27,6 +27,8 @@ export interface SceneDiff {
   added: string[];
   removed: string[];
   customCss: boolean;
+  /** Set when the section's own script changed. */
+  customJs?: boolean;
 }
 
 export interface ValidationCheck {
@@ -111,10 +113,10 @@ export function diffScenes(before: Scene, after: Scene): SceneDiff {
     else if (old.own !== v.own) changed.push(id);
   }
   for (const id of a.keys()) if (!b.has(id)) removed.push(id);
-  return { changed, added, removed, customCss: (before.customCss ?? "") !== (after.customCss ?? "") };
+  return { changed, added, removed, customCss: (before.customCss ?? "") !== (after.customCss ?? ""), ...((before.customJs ?? "") !== (after.customJs ?? "") ? { customJs: true } : {}) };
 }
 
-export const diffSize = (d: SceneDiff) => d.changed.length + d.added.length + d.removed.length + (d.customCss ? 1 : 0);
+export const diffSize = (d: SceneDiff) => d.changed.length + d.added.length + d.removed.length + (d.customCss ? 1 : 0) + (d.customJs ? 1 : 0);
 
 function subtreeIds(n: SceneNode | null, into = new Set<string>()): Set<string> {
   if (!n) return into;
@@ -242,6 +244,7 @@ export function brandWarnings(after: Scene, diff: SceneDiff, ds: DesignSystem): 
 export interface ScenePatch {
   nodes: SceneNode[];
   customCss?: string;
+  customJs?: string;
 }
 
 /** The smallest set of subtrees that turns `before` into `after` with applyNodePatches. */
@@ -270,7 +273,7 @@ export function minimalPatch(before: Scene, after: Scene, diff = diffScenes(befo
     .filter((id) => !covered(id))
     .map((id) => findNode(after, id))
     .filter((n): n is SceneNode => !!n);
-  return { nodes, ...(diff.customCss ? { customCss: after.customCss ?? "" } : {}) };
+  return { nodes, ...(diff.customCss ? { customCss: after.customCss ?? "" } : {}), ...(diff.customJs ? { customJs: after.customJs ?? "" } : {}) };
 }
 
 export type RebaseResult = { ok: true; scene: Scene } | { ok: false; conflicts: string[] };
@@ -291,7 +294,8 @@ export function rebasePatch(base: Scene, latest: Scene, patch: ScenePatch): Reba
     else if (!findNode(latest, n.id)) conflicts.push(n.name || n.id);
   }
   if (patch.customCss !== undefined && theirs.customCss) conflicts.push("custom CSS");
+  if (patch.customJs !== undefined && theirs.customJs) conflicts.push("the custom script");
   if (conflicts.length) return { ok: false, conflicts };
   const { scene } = applyNodePatches(latest, patch.nodes);
-  return { ok: true, scene: patch.customCss !== undefined ? { ...scene, customCss: patch.customCss } : scene };
+  return { ok: true, scene: { ...scene, ...(patch.customCss !== undefined ? { customCss: patch.customCss } : {}), ...(patch.customJs !== undefined ? { customJs: patch.customJs } : {}) } };
 }

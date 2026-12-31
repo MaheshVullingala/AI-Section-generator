@@ -226,12 +226,15 @@ const ATTRIBUTES = new Set([
   "keysplines",
 ]);
 
-const escapeAttr = (v: string) =>
-  v
-    .replace(/&(?!(?:#\d+|#x[0-9a-f]+|[a-z]+\d*);)/gi, "&amp;")
-    .replace(/"/g, "&quot;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;");
+const escapeAttr = (v: string) => v.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const NAMED: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: "\u00a0", colon: ":", lpar: "(", rpar: ")", sol: "/", bsol: "\\", num: "#", period: ".", comma: ",", semi: ";", commat: "@", Tab: "\t", NewLine: "\n" };
+/** What the browser will read. Checking this, and writing it back escaped, leaves no room for encoded tricks. */
+const decode = (v: string) =>
+  v.replace(/&(?:#(\d{1,7})|#x([0-9a-f]{1,6})|([a-z]+));?/gi, (all, dec: string, hex: string, name: string) => {
+    if (name) return NAMED[name] ?? all;
+    const code = dec ? parseInt(dec, 10) : parseInt(hex, 16);
+    return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : "";
+  });
 const escapeText = (v: string) =>
   v
     .replace(/&(?!(?:#\d+|#x[0-9a-f]+|[a-z]+\d*);)/gi, "&amp;")
@@ -247,14 +250,72 @@ function cleanAttr(tag: string, name: string, value: string): [string, string] |
   if (!allowed) return null;
   if (n === "xmlns" || n === "xmlns:xlink") return [n, n === "xmlns" ? "http://www.w3.org/2000/svg" : "http://www.w3.org/1999/xlink"];
   // CSS may only reference things inside the icon: no external url(), imports or old IE expressions.
-  if (n === "style" || /url\(/i.test(value)) {
+  if (!/^(aria-|data-)/.test(n)) {
+    // A backslash could spell url( in another way; drawing attributes never need one.
+    if (value.includes("\\") || /(?:image-set|cross-fade|\bimage|\bsrc|\belement|\bpaint|expression)\s*\(|@import|javascript:|behavior\s*:/i.test(value)) return null;
     const urls = [...value.matchAll(/url\(\s*(['"]?)([^)'"]*)\1\s*\)/gi)].map((m) => m[2].trim());
-    if (urls.some((u) => !u.startsWith("#")) || /@import|expression\s*\(|javascript:|behavior\s*:/i.test(value)) return null;
+    if (urls.length !== (value.match(/url\(/gi) ?? []).length || urls.some((u) => !u.startsWith("#"))) return null;
   }
   return [CASE[n] ?? n, value];
 }
 
-const TOKEN = /<!--[\s\S]*?(?:-->|$)|<!\[CDATA\[[\s\S]*?(?:\]\]>|$)|<[!?][^>]*>?|<\/?([a-zA-Z][\w:.-]*)((?:\s*[^\s=>/]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>"']+))?)*)\s*(\/?)>/g;
+interface Token {
+  index: number;
+  end: number;
+  /** Missing for comments, CDATA, doctypes and processing instructions. */
+  name?: string;
+  closing: boolean;
+  selfClosing: boolean;
+  attrs: string;
+}
+
+/**
+ * Splits markup into tags, reading each character once. (One regular expression for a whole tag
+ * can take forever on a half-written icon, which froze the server.) A tag that never ends is
+ * left out, along with everything after it.
+ */
+function* tokens(src: string): Generator<Token> {
+  const skip = (from: string, at: number) => {
+    const i = src.indexOf(from, at);
+    return i < 0 ? src.length : i + from.length;
+  };
+  const NAME = /[a-zA-Z][\w:.-]*/y;
+  let i = src.indexOf("<");
+  while (i >= 0) {
+    const none = { index: i, closing: false, selfClosing: false, attrs: "" };
+    let end: number;
+    if (src.startsWith("<!--", i)) end = skip("-->", i + 4);
+    else if (src.startsWith("<![CDATA[", i)) end = skip("]]>", i + 9);
+    else if (src[i + 1] === "!" || src[i + 1] === "?") end = skip(">", i + 2);
+    else {
+      const closing = src[i + 1] === "/";
+      NAME.lastIndex = i + (closing ? 2 : 1);
+      const name = NAME.exec(src)?.[0];
+      if (!name) {
+        i = src.indexOf("<", i + 1);
+        continue;
+      }
+      const start = NAME.lastIndex;
+      let j = start;
+      let slash = false;
+      while (j < src.length && src[j] !== ">") {
+        const c = src[j++];
+        if (c === "/") slash = true;
+        else if (!/\s/.test(c)) slash = false;
+        if (c !== "=") continue;
+        while (j < src.length && /\s/.test(src[j])) j++;
+        if (src[j] === '"' || src[j] === "'") j = skip(src[j], j + 1);
+        else while (j < src.length && !/[\s>"']/.test(src[j])) j++;
+      }
+      if (j >= src.length) return void (yield { ...none, end: src.length });
+      yield { index: i, end: j + 1, name, closing, selfClosing: slash, attrs: src.slice(start, j) };
+      i = src.indexOf("<", j + 1);
+      continue;
+    }
+    yield { ...none, end };
+    i = src.indexOf("<", end);
+  }
+}
 const ATTR = /([^\s=>/]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>"']+)))?/g;
 
 /** Returns safe SVG markup, or "" when nothing safe is left. */
@@ -268,14 +329,11 @@ export function sanitizeSvg(raw: string): string {
   const text = (t: string) => {
     if (!dropDepth && open.length && t) out.push(escapeText(t));
   };
-  for (const m of src.matchAll(TOKEN)) {
-    text(src.slice(last, m.index));
-    last = m.index! + m[0].length;
-    const name = m[1];
+  for (const { index, end, name, closing, selfClosing, attrs: rawAttrs } of tokens(src)) {
+    text(src.slice(last, index));
+    last = end;
     if (!name) continue; // comment, CDATA, doctype or processing instruction
     const tag = name.toLowerCase();
-    const closing = m[0].startsWith("</");
-    const selfClosing = m[3] === "/";
     if (dropDepth) {
       if (tag === dropTag) dropDepth += closing ? -1 : selfClosing ? 0 : 1;
       continue;
@@ -304,8 +362,8 @@ export function sanitizeSvg(raw: string): string {
     }
     const attrs: string[] = [];
     const seen = new Set<string>();
-    for (const a of (m[2] ?? "").matchAll(ATTR)) {
-      const cleaned = cleanAttr(tag, a[1], a[2] ?? a[3] ?? a[4] ?? "");
+    for (const a of rawAttrs.matchAll(ATTR)) {
+      const cleaned = cleanAttr(tag, a[1], decode(a[2] ?? a[3] ?? a[4] ?? ""));
       if (!cleaned || seen.has(cleaned[0])) continue;
       seen.add(cleaned[0]);
       attrs.push(` ${cleaned[0]}="${escapeAttr(cleaned[1])}"`);
@@ -319,4 +377,19 @@ export function sanitizeSvg(raw: string): string {
     out.push(`</${CASE[t] ?? t}>`);
   }
   return out.join("");
+}
+
+/**
+ * Gives the ids inside an icon their own names. Icons often use the same ones ("a", "grad"), and on a
+ * page with several sections the browser takes the first match, so an icon showed another's colors.
+ * Only ids the icon itself points to change; `keep` lists text (the section's script) that may use one.
+ */
+export function scopeSvgIds(svg: string, prefix: string, keep = ""): string {
+  const used = new Set([...svg.matchAll(/(?:url\(\s*(?:&quot;|')?#|href="#)([\w-]+)/g)].map((m) => m[1]));
+  const ids = new Set([...svg.matchAll(/\sid="([\w-]+)"/g)].map((m) => m[1]).filter((id) => used.has(id) && !new RegExp(`#${id}(?![\\w-])|(["'\`])${id}\\1`).test(keep)));
+  if (!ids.size) return svg;
+  const name = (id: string) => (ids.has(id) ? `${prefix}-${id}` : id);
+  return svg
+    .replace(/(\sid=")([\w-]+)(")/g, (_, a, id, z) => a + name(id) + z)
+    .replace(/(url\(\s*(?:&quot;|')?#|href="#)([\w-]+)/g, (_, a, id) => a + name(id));
 }

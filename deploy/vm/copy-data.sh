@@ -18,7 +18,7 @@
 set -euo pipefail
 
 : "${OLD_DB_URL:?Set OLD_DB_URL to the cloud Session pooler connection string}"
-DOCKER="${DOCKER:-docker}"            # use DOCKER=podman on a Podman host
+DOCKER="${DOCKER:-podman}"            # container tool; DOCKER=docker on a Docker host
 DB="${IMAGIO_DB_CONTAINER:-imagio-db}"
 
 old() { "$DOCKER" exec -i "$DB" psql "$OLD_DB_URL" -v ON_ERROR_STOP=1 -X -q "$@"; }

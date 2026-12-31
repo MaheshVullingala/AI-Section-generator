@@ -1,3 +1,4 @@
+import { unsafeUrl } from "../scene/compile";
 import type { SectionCode } from "../types";
 import type { InteractiveImage } from "./types";
 
@@ -37,7 +38,7 @@ export function compileInteractive(cfg: InteractiveImage, rootClass: string): Se
         `--bp:${r.w >= 1 ? 0 : +((r.x / (1 - r.w)) * 100).toFixed(3)}% ${r.h >= 1 ? 0 : +((r.y / (1 - r.h)) * 100).toFixed(3)}%`,
       ].join(";");
       const label = r.text ? `${r.title}. ${r.text}` : r.title;
-      return `      <button type="button" class="ii-r" style="${style}" aria-label="${escAttr(label.slice(0, 300))}" data-t="${escAttr(r.title)}" data-d="${escAttr(r.text)}"${r.link ? ` data-l="${escAttr(r.link)}"` : ""}><i></i></button>`;
+      return `      <button type="button" class="ii-r" style="${style}" aria-label="${escAttr(label.slice(0, 300))}" data-t="${escAttr(r.title)}" data-d="${escAttr(r.text)}"${r.link && !unsafeUrl(r.link) ? ` data-l="${escAttr(r.link)}"` : ""}><i></i></button>`;
     })
     .join("\n");
 
@@ -198,5 +199,6 @@ document.querySelectorAll("section.${rootClass}").forEach(function(root){
 });
 })();`;
 
-  return { html, css, js };
+  // Keyframe names are shared by the whole page, and these differ per section.
+  return { html, css: css.replace(/(@keyframes |animation:)ii-/g, `$1${rootClass}-ii-`), js };
 }

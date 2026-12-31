@@ -1,8 +1,9 @@
 "use client";
+import { discardAll, isBusy, saveAll, startOver } from "@/lib/unsaved";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
-import { cx } from "../ui";
+import { cx, Portal, useDialog } from "../ui";
 import { ThemeSwitch } from "./ThemeSwitch";
 import { ROLE_LABELS, useRole, useSession } from "./AuthGate";
 import { allowanceLevel, usd, usedFraction, useAllowance } from "@/lib/allowance";
@@ -93,6 +94,21 @@ export function AccountMenu({ hero }: { hero?: boolean }) {
   const f = usedFraction(a);
   const alert = level === "warn" || level === "high" || level === "over";
   const close = () => setOpen(false);
+  const [leaving, setLeaving] = useState(false);
+  const signOut = async () => {
+    if (isBusy() && !window.confirm("Imagio is still working on something. Sign out and stop it?")) return;
+    setLeaving(true);
+    try {
+      if (!(await saveAll())) {
+        if (!window.confirm("Some changes couldn't be saved. Sign out and lose them?")) return;
+        discardAll();
+      }
+      await supabase!.auth.signOut({ scope: "local" });
+      startOver();
+    } finally {
+      setLeaving(false);
+    }
+  };
   return (
     <div ref={ref} className="relative">
       <button
@@ -169,8 +185,8 @@ export function AccountMenu({ hero }: { hero?: boolean }) {
           {supabase && session && (
             <>
               <div className="my-1 border-t border-slate-200" />
-              <button type="button" role="menuitem" className={itemCls} onClick={() => supabase!.auth.signOut()}>
-                Sign out
+              <button type="button" role="menuitem" className={itemCls} onClick={signOut} disabled={leaving}>
+                {leaving ? "Saving and signing out…" : "Sign out"}
               </button>
             </>
           )}
@@ -184,12 +200,15 @@ type Hit = NavItem & { group: string };
 
 /** Search button, and the dialog it opens (also on Ctrl K / ⌘K): jump to a page, project or section. */
 export function SearchButton({ hero, compact }: { hero?: boolean; compact?: boolean }) {
+  const button = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const [mac, setMac] = useState(false);
   useEffect(() => {
     const t = setTimeout(() => setMac(/Mac|iPhone|iPad/.test(navigator.platform)), 0);
     const onKey = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        // The header has a wide and a small search button; only the one on screen answers.
+        if (!button.current?.getClientRects().length) return setOpen(false);
         e.preventDefault();
         setOpen((o) => !o);
       }
@@ -208,6 +227,7 @@ export function SearchButton({ hero, compact }: { hero?: boolean; compact?: bool
           type="button"
           aria-label={`Search (${key})`}
           title={`Search (${key})`}
+          ref={button}
           onClick={() => setOpen(true)}
           className={cx("grid h-10 w-10 place-items-center rounded-full", hero ? "text-[var(--f-hero-ink)] hover:bg-white/10" : "text-slate-600 hover:bg-slate-100")}
         >
@@ -216,6 +236,7 @@ export function SearchButton({ hero, compact }: { hero?: boolean; compact?: bool
       ) : (
         <button
           type="button"
+          ref={button}
           onClick={() => setOpen(true)}
           className={cx(
             "flex h-9 w-56 items-center gap-2 rounded-lg border px-3 text-sm",
@@ -229,7 +250,12 @@ export function SearchButton({ hero, compact }: { hero?: boolean; compact?: bool
           <kbd className={cx("rounded border px-1.5 font-sans text-[11px]", hero ? "border-current/30" : "border-slate-200 bg-white")}>{key}</kbd>
         </button>
       )}
-      {open && <SearchDialog onClose={() => setOpen(false)} />}
+      {/* On the page itself: inside the header, it would only cover the header. */}
+      {open && (
+        <Portal>
+          <SearchDialog onClose={() => setOpen(false)} />
+        </Portal>
+      )}
     </>
   );
 }
@@ -248,8 +274,7 @@ function SearchDialog({ onClose }: { onClose: () => void }) {
   const [sel, setSel] = useState(0);
   const [found, setFound] = useState<Hit[]>([]);
   const listId = useId();
-  const box = useRef<HTMLDivElement>(null);
-  useDismiss(true, onClose, box);
+  const box = useDialog(onClose);
   // Projects and sections (makers) or your template sections (users), loaded once per opening.
   useEffect(() => {
     let live = true;
@@ -281,7 +306,7 @@ function SearchDialog({ onClose }: { onClose: () => void }) {
     router.push(h.href);
   };
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center bg-slate-950/40 px-4 pt-[12vh]">
+    <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/45 px-4 pt-[12vh]" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div ref={box} role="dialog" aria-modal="true" aria-label="Search" className="w-full max-w-xl overflow-hidden rounded-2xl border border-slate-200 bg-white text-slate-900 shadow-[var(--f-shadow-lg)]">
         <div className="flex items-center gap-3 border-b border-slate-200 px-4 text-slate-500">
           <SearchIcon />

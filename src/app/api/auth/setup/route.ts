@@ -25,9 +25,17 @@ export async function POST(request: Request) {
   const { data: row } = await sg.from("setup_codes").select("*").eq("email", email).maybeSingle();
   if (!row || new Date(row.expires_at).getTime() < Date.now()) return invalid;
   if (row.attempts >= MAX_CODE_ATTEMPTS) return Response.json({ error: "This code is locked after too many tries. Ask an admin for a new one." }, { status: 429 });
+  // Count this try before looking at the code. Of several guesses sent at the same moment only one
+  // gets the update through, so each checked guess costs one of the tries.
+  const { data: counted } = await sg
+    .from("setup_codes")
+    .update({ attempts: row.attempts + 1 })
+    .eq("email", email)
+    .eq("code_hash", row.code_hash)
+    .eq("attempts", row.attempts)
+    .select("email");
+  if (!counted?.length) return Response.json({ error: "That didn't go through. Try again." }, { status: 409 });
   if (!codeMatches(email, code, row.code_hash, process.env.SUPABASE_SERVICE_ROLE_KEY!)) {
-    // Conditional update, so parallel guesses can't all read the same attempt count.
-    await sg.from("setup_codes").update({ attempts: row.attempts + 1 }).eq("email", email).eq("attempts", row.attempts);
     const left = MAX_CODE_ATTEMPTS - row.attempts - 1;
     return Response.json({ error: left > 0 ? `That code doesn't match. ${left} ${left === 1 ? "try" : "tries"} left.` : "This code is now locked. Ask an admin for a new one." }, { status: 400 });
   }

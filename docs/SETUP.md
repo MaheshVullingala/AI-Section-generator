@@ -5,7 +5,7 @@ One page with everything needed to run Imagio, on a PC for development or on the
 | | Local PC | VM (production) |
 |---|---|---|
 | Database and sign-in | Supabase cloud project **imagio** | Self-hosted Supabase in `imagio-*` containers |
-| App | `npm run dev` on port 3000 | Docker container on port 3100, behind nginx |
+| App | `npm run dev` on port 3000 | Podman container on port 3100, behind nginx |
 | Settings file | `.env.local` in the app folder | Supabase `.env` + `imagio-app.env` in `/opt/imagio/supabase` |
 
 ---
@@ -21,10 +21,10 @@ One page with everything needed to run Imagio, on a PC for development or on the
 | Sign-in | Supabase Auth (email + password) |
 | Data API | Supabase REST (PostgREST), with row-level security |
 | File storage | Supabase Storage, bucket `forma-images` |
-| AI | Anthropic API through the official `@anthropic-ai/sdk` |
+| AI | JEDAI on the VM (or the Anthropic API directly), through `@anthropic-ai/sdk` |
 | Other libraries | `@supabase/supabase-js`, `pdfjs-dist` (PDF reading), `zod` (input checks) |
 | Tests and checks | Vitest, ESLint, TypeScript |
-| VM hosting | Docker or Podman, nginx in front, RHEL 9 |
+| VM hosting | Podman (rootful or rootless, same as content-intake) with podman-compose, nginx in front, RHEL 9 |
 
 ---
 
@@ -50,6 +50,7 @@ you must rebuild (or restart `npm run dev`).
 
 | Variable | Purpose | Default |
 |---|---|---|
+| `ANTHROPIC_BASE_URL` | Address of the AI gateway. On the VM this is JEDAI's address. | `https://api.anthropic.com` |
 | `CLAUDE_GENERATE_MODEL` | Model for the 3 designs | `claude-sonnet-5-5` |
 | `CLAUDE_REFINE_MODEL` | Model for refinements, PDF reading, image parts, template review | `claude-sonnet-5-5` |
 | `CLAUDE_PREMIUM_MODEL` | Model when **Premium** is ticked | `claude-opus-5-5` |
@@ -59,6 +60,7 @@ you must rebuild (or restart `npm run dev`).
 | `CLAUDE_PREMIUM_ENABLED` | `false` hides the Premium option | `true` |
 | `CLAUDE_GENERATE_EFFORT` | Effort for designs: `low`, `medium`, `high`, `xhigh`, `max` | `medium` |
 | `CLAUDE_REFINE_EFFORT` | Effort for refinements | `medium` |
+| `UPSCALE_URL` | Address of the image upscaler ([section 10](#10-image-upscaling-optional)). Upscaling is off without it. VM: `http://imagio-upscaler:8200` | not set |
 | `ALLOW_NO_AUTH` | `true` lets a production build run without Supabase (no sign-in). Only for a private test. | not set |
 
 ### Example `.env.local` (local PC, cloud database)
@@ -70,7 +72,7 @@ NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=sb_publishable_...
 SUPABASE_SERVICE_ROLE_KEY=sb_secret_...
 ```
 
-Never commit `.env.local` or `imagio-app.env`; both are ignored by git and Docker.
+Never commit `.env.local` or `imagio-app.env`; both are ignored by git and left out of the container image.
 
 ---
 
@@ -81,11 +83,13 @@ All tables, functions, access rules and the storage bucket are created by the fi
 1. `20261212000000_imagio_schema.sql`: the base schema.
 2. `20261216000000_team_roles_workspaces.sql`: Web Designer / Web Developer roles, the Can approve
    switch, team workspaces and sharing.
+3. `20261230000000_access_and_budget_fixes.sql`: tighter access rules and budget counting, and the idle sign-out
+   setting. Safe to run more than once, before or after the matching app version. It deletes nothing.
 
 Table-by-table details are in [README.md](README.md#database).
 
-**Cloud project imagio (local PC):** file 1 is already applied. Run file 2 once: Supabase dashboard >
-SQL Editor > paste the file's contents > Run. Then check, in the Supabase dashboard:
+**Cloud project imagio (local PC):** file 1 is already applied. Run files 2 and 3 once, in order: Supabase
+dashboard > SQL Editor > paste the file's contents > Run. Then check, in the Supabase dashboard:
 - Project Settings > Data API > **Exposed schemas** includes `section_gen`.
   (Without it, sign-in works but the app says "No access yet".)
 
@@ -94,14 +98,14 @@ SQL Editor > paste the file's contents > Run. Then check, in the Supabase dashbo
 2. Start the stack (step 7), then create the tables:
    ```bash
    for f in /opt/imagio/app/supabase/migrations/*.sql; do
-     docker exec -i imagio-db psql -U postgres -v ON_ERROR_STOP=1 < "$f"
+     podman exec -i imagio-db psql -U postgres -v ON_ERROR_STOP=1 < "$f"
    done
-   docker restart imagio-rest
+   podman restart imagio-rest
    ```
 3. Copy the existing data from the cloud project, once: see [section 9](#9-move-the-existing-data-to-the-vm).
 
 **Backup (VM):**
-`docker exec imagio-db pg_dump -U postgres -Fc postgres > /opt/imagio/backups/imagio-$(date +%F).dump`
+`podman exec imagio-db pg_dump -U postgres -Fc postgres > /opt/imagio/backups/imagio-$(date +%F).dump`
 
 ---
 
@@ -135,6 +139,10 @@ Who gets in:
   or editor (**Share** on the project page). Users' filled templates stay private until they
   share them the same way.
 
+- **Idle sign-out**: people are signed out after 15 minutes without activity. Their changes are saved
+  first, and a message a minute before lets them stay. Change the time (5 to 480 minutes) in
+  **Admin > Settings**. While a design or PDF is being made, it waits up to 30 minutes for it.
+
 Supabase Auth settings:
 
 | Setting | Cloud (Dashboard > Authentication) | VM (`/opt/imagio/supabase/.env`) |
@@ -155,10 +163,12 @@ Then create that account in Supabase (Studio > Authentication > Add user, with a
 
 ## 5. AI / LLM calls
 
-- **Provider:** Anthropic API (`https://api.anthropic.com`), key `ANTHROPIC_API_KEY`.
-  The server must reach that address over HTTPS (port 443).
-- **Only the server calls it**, from the routes below. Every route needs a signed-in **admin**
-  and checks the person's monthly allowance first. Each call is logged in
+- **On the VM: JEDAI**, the company's AI gateway. `ANTHROPIC_BASE_URL` in `imagio-app.env` holds its
+  address and `ANTHROPIC_API_KEY` the key it expects. Restart the app after changing either.
+- **Without `ANTHROPIC_BASE_URL`** the app calls `https://api.anthropic.com` directly.
+- The server must reach whichever address is used over HTTPS (port 443).
+- **Only the server calls it**, from the routes below. Every route needs someone signed in from the
+  **design team** (admin, Web Designer or Web Developer) and checks the person's monthly allowance first. Each call is logged in
   `section_gen.usage_events` with tokens and estimated cost, and in the server log as one line.
 
 | Route | Used for | Model (default) | Effort |
@@ -177,6 +187,10 @@ Notes:
 - Prompt caching is on, so repeated context (design system, brief) is cheaper.
 - A request the small brief model declines is retried once on `claude-sonnet-5-5`.
 - At 100% of the monthly allowance, AI routes return HTTP 402 until an admin approves more.
+  Requests still running count towards it. The team budget only warns, it doesn't stop anyone.
+- If the allowance can't be read from the database, AI routes return HTTP 503 instead of running unchecked.
+- Costs are estimates from the model name in the reply. Names the app doesn't know are priced as the
+  closest family (Haiku, Sonnet or Opus), or as Sonnet if none fits.
 
 ---
 
@@ -220,29 +234,35 @@ Other commands:
 ```bash
 # 1. Supabase stack (database, auth, API, storage, studio)
 cd /opt/imagio/supabase
-docker compose -p imagio -f docker-compose.yml -f docker-compose.imagio.yml \
+podman compose -p imagio -f docker-compose.yml -f docker-compose.imagio.yml \
   up -d db auth rest storage imgproxy meta studio api-gw
 
 # 2. Build the app image (public values go in here)
 cd /opt/imagio/app
-docker build -t imagio:latest \
+podman build -t localhost/imagio:latest \
   --build-arg NEXT_PUBLIC_SUPABASE_URL=https://imagio-api.example.com \
   --build-arg NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY="$(grep '^ANON_KEY=' /opt/imagio/supabase/.env | cut -d= -f2-)" .
 
 # 3. Start the app (reads imagio-app.env)
 cd /opt/imagio/supabase
-docker compose -p imagio -f docker-compose.yml -f docker-compose.imagio.yml up -d app
+podman compose -p imagio -f docker-compose.yml -f docker-compose.imagio.yml up -d app
 ```
 
 | Job | Command (from `/opt/imagio/supabase`) |
 |---|---|
-| Status | `docker compose -p imagio ps` |
-| App logs | `docker logs -f imagio-app` |
-| Restart app | `docker restart imagio-app` |
-| Stop everything | `docker compose -p imagio -f docker-compose.yml -f docker-compose.imagio.yml down` |
+| Status | `podman ps --filter name=imagio` |
+| App logs | `podman logs -f imagio-app` |
+| Restart app | `podman restart imagio-app` |
+| Stop everything | `podman compose -p imagio -f docker-compose.yml -f docker-compose.imagio.yml down` |
+| Start on boot (once) | Rootless: `sudo loginctl enable-linger $USER` then `systemctl --user enable --now podman-restart.service`. Rootful: `sudo systemctl enable --now podman-restart.service` |
+| Start upscaling after "Stop everything" | the `up -d upscaler` command in [section 10](#10-image-upscaling-optional), if you use it |
 | Update the app | Unpack the new bundle into `/opt/imagio/app`, run step 2, then step 3 |
 
-On Podman use `podman` and `podman compose` instead of `docker` and `docker compose`.
+**Rootful or rootless:** run Imagio the same way content-intake runs. If content-intake's
+containers show in `sudo podman ps` (rootful), put `sudo` in front of every `podman` command
+here. If they show in plain `podman ps` (rootless), use the commands as written.
+`podman compose` needs a provider; if it says none was found, install podman-compose
+(`sudo dnf install -y epel-release && sudo dnf install -y podman-compose`).
 Full VM walk-through: [deploy/vm/README.md](../deploy/vm/README.md).
 
 ---
@@ -255,9 +275,10 @@ Full VM walk-through: [deploy/vm/README.md](../deploy/vm/README.md).
 | 3100 | App container on the VM | `127.0.0.1` only (nginx) |
 | 8100 | Imagio Supabase API gateway on the VM (auth, REST, storage, Studio) | `127.0.0.1` only (nginx) |
 | 443 / 80 | nginx: `imagio.example.com` → 3100, `imagio-api.example.com` → 8100 | Users |
+| 8200 | Image upscaler inside the Imagio stack (optional) | Not published; the app container only |
 | 5432 | Postgres inside the Imagio stack | Not published; containers only |
 | 8000 | content-intake's own Supabase gateway (default), untouched | — |
-| 443 out | `api.anthropic.com` (AI) and, for the one-time copy, the cloud database pooler (5432 out) | Outbound from the VM |
+| 443 out | The AI gateway (JEDAI, or `api.anthropic.com`) and, for the one-time copy, the cloud database pooler (5432 out) | Outbound from the VM |
 
 Change 3100 with `IMAGIO_APP_PORT` and 8100 with `API_GW_HTTP_PORT`/`KONG_HTTP_PORT` in the
 Supabase `.env` if they clash with something else.
@@ -288,7 +309,7 @@ is empty today (checked 2026-12-16), so there is nothing to move.
 3. **Check the VM can reach it** (outbound port 5432):
    ```bash
    OLD_DB_URL='postgresql://postgres.pgofjpabbdcmopyaidnq:PASSWORD@HOST:5432/postgres'
-   docker exec imagio-db psql "$OLD_DB_URL" -c "select count(*) from section_gen.sections"
+   podman exec imagio-db psql "$OLD_DB_URL" -c "select count(*) from section_gen.sections"
    ```
    It should print a number (12 on 2026-12-16). A timeout means the VM's firewall blocks
    outbound 5432: ask for it to be opened to `*.pooler.supabase.com` for the copy.
@@ -297,11 +318,11 @@ is empty today (checked 2026-12-16), so there is nothing to move.
    cd /opt/imagio/supabase
    OLD_DB_URL="$OLD_DB_URL" bash /opt/imagio/app/deploy/vm/copy-data.sh
    ```
-   On Podman add `DOCKER=podman` in front. At the end it prints row counts: accounts, projects,
+   Rootful Podman: `sudo OLD_DB_URL="$OLD_DB_URL" bash ...` instead. At the end it prints row counts: accounts, projects,
    sections, templates, fills, usage events, access list, roles.
 5. **Refresh the API and check:**
    ```bash
-   docker restart imagio-rest
+   podman restart imagio-rest
    ```
    Open the VM app, sign in with your usual email and password, and check that projects,
    sections and templates are there. Studio (`https://imagio-api.example.com`) > Table editor >
@@ -313,9 +334,47 @@ is empty today (checked 2026-12-16), so there is nothing to move.
 **If it fails halfway:** the VM database may hold part of the data. Start clean by recreating
 the tables, then run step 4 again:
 ```bash
-docker exec -i imagio-db psql -U postgres -c "drop schema section_gen cascade; delete from auth.identities; delete from auth.users;"
+podman exec -i imagio-db psql -U postgres -c "drop schema section_gen cascade; delete from auth.identities; delete from auth.users;"
 for f in /opt/imagio/app/supabase/migrations/*.sql; do
-  docker exec -i imagio-db psql -U postgres -v ON_ERROR_STOP=1 < "$f"
+  podman exec -i imagio-db psql -U postgres -v ON_ERROR_STOP=1 < "$f"
 done
 ```
 Only do this on the new VM database, never on the cloud project.
+
+---
+
+## 10. Image upscaling (optional)
+
+Makes small pictures 2x or 4x larger: **Image studio > Upscale**, and an offer in **Interactive
+images** when a picture is under 1200 px. It runs Real-ESRGAN in its own container on the VM's CPU.
+Pictures never leave the VM, and it uses no AI credit.
+
+What to expect on 4 vCPU / 16 GB: it uses up to 3 cores and about 2 GB of memory (limit 4 GB) while
+it works, one picture at a time, with up to 8 waiting. An 800 x 560 picture takes about 2 to 3
+minutes; the largest it accepts (2 megapixels) about 10 to 12. Restarting the container clears the line,
+and a job stops by itself about 3 minutes after its page is closed.
+
+**Turn it on (VM):**
+```bash
+# 1. Build it. This downloads from docker.io and pypi.org; running it needs no internet.
+cd /opt/imagio/app
+podman build -t localhost/imagio-upscaler:latest deploy/vm/upscaler
+
+# 2. Use the compose file that has the upscaler in it.
+cp deploy/vm/docker-compose.imagio.yml /opt/imagio/supabase/
+
+# 3. Tell the app where it is, then start both.
+cd /opt/imagio/supabase
+echo 'UPSCALE_URL=http://imagio-upscaler:8200' >> imagio-app.env
+podman compose -p imagio -f docker-compose.yml -f docker-compose.imagio.yml up -d upscaler
+podman compose -p imagio -f docker-compose.yml -f docker-compose.imagio.yml up -d --force-recreate app
+```
+If Podman refuses the `cpus` or `mem_limit` lines (it can when run without root), remove them;
+`UPSCALE_THREADS` still keeps one core free.
+
+If you changed your copy of `docker-compose.imagio.yml`, add the `upscaler` part to it by hand in step 2.
+
+**Turn it off:** remove the `UPSCALE_URL` line, run the last command again, then
+`podman stop imagio-upscaler`.
+
+**Logs:** `podman logs imagio-upscaler`

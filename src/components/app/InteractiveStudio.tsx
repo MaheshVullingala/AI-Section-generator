@@ -1,4 +1,5 @@
 "use client";
+import { useUnsaved, whileBusy } from "@/lib/unsaved";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
@@ -28,6 +29,7 @@ import { fileStem } from "@/lib/fileName";
 import { Button, Card, Chip, Field, Input, Select, Spinner, Textarea, cx } from "../ui";
 import { FileNameFields, useNaming } from "./FileNameFields";
 import { useRole } from "./AuthGate";
+import { UpscaleOffer } from "./UpscaleOffer";
 
 type Panel = "parts" | "interactive" | "animate" | "look" | "save";
 type Drag =
@@ -73,6 +75,7 @@ export function InteractiveStudio() {
   const [section, setSection] = useState<Section | null>(null);
   const [title, setTitle] = useState("Interactive image");
   const [saved, setSaved] = useState<string | null>(null);
+  const [savedAs, setSavedAs] = useState<{ cfg: InteractiveImage; title: string } | null>(null);
   const [copied, setCopied] = useState(false);
   const [fill, setFill] = useState<{ key: string; url: string } | null>(null);
   const boardRef = useRef<HTMLDivElement>(null);
@@ -82,6 +85,8 @@ export function InteractiveStudio() {
   const [stage, setStage] = useState<"edit" | "live">("edit");
   const hasImage = cfg !== null;
   const [showMini, setShowMini] = useState(true);
+  /** The picture made by the last upscale, so it isn't offered again for the result. */
+  const [upscaledSrc, setUpscaledSrc] = useState("");
   const { naming, setNaming, products, remember } = useNaming();
   // Fit the editing board to the space it has, keeping the image's shape.
   const fitRef = useRef<HTMLDivElement>(null);
@@ -108,9 +113,24 @@ export function InteractiveStudio() {
       .catch(() => {});
   }, []);
 
-  // Reopen a saved interactive image (?section=id).
+  const unsaved = !!cfg && (savedAs?.cfg !== cfg || savedAs.title !== title);
+  /** What's on screen now, to tell whether it changed while something else ran. */
+  const shown = useRef({ cfg, title, unsaved, section: section?.id });
   useEffect(() => {
-    if (!sectionParam || section?.id === sectionParam) return;
+    shown.current = { cfg, title, unsaved, section: section?.id };
+  });
+
+  // Reopen a saved interactive image (?section=id).
+  const loaded = useRef<string | null>(null);
+  useEffect(() => {
+    if (!sectionParam) loaded.current = null;
+    // Load each opened section once: replacing the picture or saving must not bring the stored one back.
+    if (!sectionParam || loaded.current === sectionParam) return;
+    const open = shown.current;
+    // Coming back to it (e.g. from another tab of the studio): what's on screen may hold newer edits.
+    if (open.cfg && open.section === sectionParam) return void (loaded.current = sectionParam);
+    if (open.unsaved && !window.confirm("This interactive image has changes that aren't saved. Open the other one and lose them?")) return;
+    loaded.current = sectionParam;
     let off = false;
     (async () => {
       setBusy("load");
@@ -121,7 +141,9 @@ export function InteractiveStudio() {
         setSection(s);
         setTitle(s.title);
         setProjectId(s.projectId);
-        setCfg({ ...s.interactive, regions: cleanRegions(s.interactive.regions) });
+        const opened = { ...s.interactive, regions: cleanRegions(s.interactive.regions) };
+        setCfg(opened);
+        setSavedAs({ cfg: opened, title: s.title });
         setLocalUrl(null);
         fileRef.current = null;
       } catch (e) {
@@ -132,8 +154,10 @@ export function InteractiveStudio() {
     })();
     return () => {
       off = true;
+      setBusy((b) => (b === "load" ? null : b));
+      if (loaded.current === sectionParam) loaded.current = null;
     };
-  }, [sectionParam, section?.id]);
+  }, [sectionParam]);
 
   const project = projects.find((p) => p.id === projectId) ?? null;
   const ds = useMemo(() => project?.designSystem ?? emptyDesignSystem("Default"), [project]);
@@ -143,6 +167,12 @@ export function InteractiveStudio() {
   }, [project]);
 
   const update = useCallback((patch: Partial<InteractiveImage>) => setCfg((c) => (c ? { ...c, ...patch } : c)), []);
+  useEffect(() => {
+    if (!unsaved) return;
+    const onLeave = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener("beforeunload", onLeave);
+    return () => window.removeEventListener("beforeunload", onLeave);
+  }, [unsaved]);
   const setRegion = (id: string, patch: Partial<ImageRegion>) =>
     setCfg((c) => (c ? { ...c, regions: c.regions.map((r) => (r.id === id ? { ...r, ...patch } : r)) } : c));
 
@@ -187,6 +217,27 @@ export function InteractiveStudio() {
     }
   }
 
+  /** Swaps in the upscaled picture. Parts keep their place, since they are stored as fractions of the image. */
+  async function applyUpscaled(blob: Blob) {
+    setBusy("upload");
+    setError(null);
+    try {
+      const file = new File([blob], blob.type === "image/png" ? "upscaled.png" : "upscaled.jpg", { type: blob.type });
+      const src = await uploadImage(file);
+      const url = URL.createObjectURL(file);
+      const size = await loadSize(url);
+      if (localUrl) URL.revokeObjectURL(localUrl);
+      fileRef.current = file;
+      setLocalUrl(url);
+      setUpscaledSrc(src);
+      update({ src, width: size.w, height: size.h });
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  }
+
   async function findParts() {
     if (!cfg) return;
     setBusy("claude");
@@ -200,11 +251,11 @@ export function InteractiveStudio() {
         dataUrl = await fileToDataUrl(new File([blob], "image", { type: blob.type || "image/jpeg" }), 1568);
       }
       const size = await loadSize(dataUrl);
-      const res = await fetch("/api/image-regions", {
+      const res = await whileBusy(fetch("/api/image-regions", {
         method: "POST",
         headers: { "Content-Type": "application/json", ...(await authHeaders()) },
         body: JSON.stringify({ image: dataUrl, width: size.w, height: size.h, note }),
-      });
+      }));
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? "Imagio couldn't read the image.");
       const regions = cleanRegions(data.regions);
@@ -341,7 +392,13 @@ export function InteractiveStudio() {
   const toggle = <T,>(list: T[], v: T) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
 
   // ---- save and export ----
-  async function save() {
+  /** One save at a time: signing out during a save waits for it instead of making a second section. */
+  const saving = useRef<Promise<void> | null>(null);
+  const save = () =>
+    (saving.current ??= storeNow().finally(() => {
+      saving.current = null;
+    }));
+  async function storeNow() {
     if (!cfg) return;
     setBusy("save");
     setError(null);
@@ -368,19 +425,24 @@ export function InteractiveStudio() {
           ...s.versions,
           { id: uid("v"), ...compiled, instruction: s.versions.length ? "Updated in the Image studio" : "Interactive image from the Image studio", createdAt: Date.now() },
         ],
-        updatedAt: Date.now(),
       };
-      await store.saveSection(next);
-      setSection(next);
-      setCfg(final);
+      const stored = await store.saveSection(next);
+      setSection(stored);
+      // Changes made while it saved stay on screen, and still count as unsaved.
+      const same = shown.current.cfg === cfg;
+      if (same) setCfg(final);
+      setSavedAs({ cfg: same ? final : cfg, title });
       setSaved(next.id);
-      router.replace(`/images?tab=interactive&section=${next.id}`, { scroll: false });
+      loaded.current = next.id;
+      // Only while this tab is showing: don't pull the person off the one they moved to.
+      if (window.location.pathname === "/images" && new URLSearchParams(window.location.search).get("tab") === "interactive") router.replace(`/images?tab=interactive&section=${next.id}`, { scroll: false });
     } catch (e) {
       setError((e as Error).message);
     } finally {
       setBusy(null);
     }
   }
+  useUnsaved(unsaved, save);
   const exportName = `${fileStem(naming, [], title || "interactive-image")}.html`;
   const breakpoints = project?.designSystem.breakpoints?.length ? project.designSystem.breakpoints : DEFAULT_BREAKPOINTS;
   const fitScale = cfg && avail.w && avail.h ? Math.min(avail.w / cfg.width, avail.h / cfg.height) : 0;
@@ -486,6 +548,22 @@ export function InteractiveStudio() {
                 Replace image
               </Button>
             </div>
+
+            {cfg.src !== upscaledSrc && (
+              <UpscaleOffer
+                key={cfg.src}
+                size={{ w: cfg.width, h: cfg.height }}
+                preview={imgSrc}
+                getImage={async () => {
+                  if (fileRef.current) return fileRef.current;
+                  const res = await fetch(cfg.src).catch(() => null);
+                  if (!res?.ok) throw new Error("The image couldn't be opened. Upload it again to upscale it.");
+                  return res.blob();
+                }}
+                onUse={applyUpscaled}
+                disabled={busy !== null}
+              />
+            )}
 
             {stage === "edit" ? (
               <div className="relative flex min-h-[320px] flex-1 flex-col rounded-2xl border border-slate-200 bg-white p-3">
@@ -769,7 +847,7 @@ export function InteractiveStudio() {
             </div>
             {saved && (
               <span className="block text-sm text-emerald-700">
-                Saved.{" "}
+                {unsaved ? "Saved, but you've made changes since." : "Saved."}{" "}
                 <Link href={`/s/${saved}`} className="font-semibold underline">
                   Open the section
                 </Link>{" "}

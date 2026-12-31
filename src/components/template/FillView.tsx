@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useAutosave } from "@/lib/autosave";
 import { store } from "@/lib/storage";
 import { carryOver } from "@/lib/template/apply";
 import type { Fill, FillContent, Template } from "@/lib/template/types";
@@ -9,6 +10,7 @@ import { latestVersion, templateVersion } from "@/lib/template/workflow";
 import { Shell } from "../app/Shell";
 import { useRole } from "../app/AuthGate";
 import { ShareDialog } from "../app/ShareDialog";
+import { errorText, LoadFailed, SaveFailed, SaveNote } from "../app/Status";
 import { ExportPanel } from "../ExportPanel";
 import { Button, Input } from "../ui";
 import { TemplateFiller } from "./TemplateFiller";
@@ -18,68 +20,49 @@ export function FillView({ fillId }: { fillId: string }) {
   const router = useRouter();
   const [fill, setFill] = useState<Fill | null | undefined>(undefined);
   const [template, setTemplate] = useState<Template | null>(null);
-  const [saved, setSaved] = useState<"saved" | "saving" | "error">("saved");
+  const [loadError, setLoadError] = useState("");
   const [preview, setPreview] = useState<{ content: FillContent; dropped: number } | null>(null);
-  const pending = useRef<Fill | null>(null);
   const fillRef = useRef<Fill | null>(null);
   const [sharing, setSharing] = useState(false);
   const role = useRole();
 
   useEffect(() => {
     let live = true;
-    store.getFill(fillId).then(async (f) => {
+    (async () => {
+      const f = await store.getFill(fillId);
       const t = f ? await store.getTemplate(f.templateId) : null;
       if (!live) return;
       fillRef.current = f;
       setFill(f);
       setTemplate(t);
-    });
+    })().catch((e) => live && setLoadError(errorText(e)));
     return () => {
       live = false;
     };
   }, [fillId]);
 
-  const flush = useCallback(async () => {
-    const f = pending.current;
-    if (!f) return;
-    pending.current = null;
-    // Shared with you as a viewer: edits stay on screen only.
-    if (f.access === "view") return setSaved("saved");
-    try {
-      await store.saveFill(f);
-      setSaved(pending.current ? "saving" : "saved");
-    } catch {
-      setSaved("error");
-    }
+  const onSaved = useCallback((stored: Fill, sent: Fill) => {
+    // Pick up what others saved meanwhile, unless this copy has changed again (then the next save does).
+    if (fillRef.current !== sent) return;
+    fillRef.current = stored;
+    setFill(stored);
   }, []);
-  useEffect(() => {
-    const onLeave = (e: BeforeUnloadEvent) => {
-      if (!pending.current) return;
-      flush();
-      e.preventDefault();
-    };
-    window.addEventListener("beforeunload", onLeave);
-    return () => {
-      window.removeEventListener("beforeunload", onLeave);
-      flush();
-    };
-  }, [flush]);
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const { saver, status } = useAutosave<Fill>(store.saveFill, onSaved);
+  /** Changes the newest copy, so an edit made a moment ago in another field is never undone. */
   const update = useCallback(
-    (next: Fill) => {
+    (patch: Partial<Fill>) => {
+      if (!fillRef.current) return;
+      const next = { ...fillRef.current, ...patch };
       fillRef.current = next;
       setFill(next);
-      pending.current = next;
-      setSaved("saving");
-      if (timer.current) clearTimeout(timer.current);
-      timer.current = setTimeout(flush, 700);
+      // Shared with you as a viewer: edits stay on screen only.
+      if (next.access !== "view") saver.queue(next, 700);
     },
-    [flush],
+    [saver],
   );
-  const onContent = useCallback((content: FillContent) => {
-    if (fillRef.current) update({ ...fillRef.current, content });
-  }, [update]);
+  const onContent = useCallback((content: FillContent) => update({ content }), [update]);
 
+  if (loadError) return <LoadFailed error={loadError} />;
   if (fill === undefined) return <Shell>Loading…</Shell>;
   if (!fill || !template)
     return (
@@ -104,7 +87,7 @@ export function FillView({ fillId }: { fillId: string }) {
     <div className="space-y-3">
       <label className="block space-y-1">
         <span className="text-xs font-medium text-slate-700">Section name</span>
-        <Input value={fill.title} onChange={(e) => update({ ...fill, title: e.target.value })} className="py-1.5" />
+        <Input value={fill.title} onChange={(e) => update({ title: e.target.value })} className="py-1.5" />
       </label>
       <p className="sg-label">
         From <Link href={`/templates?t=${template.id}`} className="underline hover:text-indigo-600">{template.title}</Link> · template v{fill.templateVersion}
@@ -116,7 +99,7 @@ export function FillView({ fillId }: { fillId: string }) {
             <strong>Update available:</strong> template v{latest.version}
             {latest.notes ? ` (“${latest.notes}”)` : ""}. Your content carries over.
           </p>
-          <Button variant="secondary" className="py-1" onClick={() => setPreview(carryOver(fill.content, latest.slots))}>
+          <Button variant="secondary" className="py-1" onClick={() => setPreview(carryOver(fill.content, templateVersion(template, fill.templateVersion), latest))}>
             Preview the update
           </Button>
         </div>
@@ -131,7 +114,7 @@ export function FillView({ fillId }: { fillId: string }) {
             <Button
               className="py-1"
               onClick={() => {
-                update({ ...fill, templateVersion: latest.version, content: preview.content });
+                update({ templateVersion: latest.version, content: preview.content });
                 setPreview(null);
               }}
             >
@@ -145,9 +128,8 @@ export function FillView({ fillId }: { fillId: string }) {
       )}
       {viewOnly && <p className="rounded bg-amber-50 p-3 text-sm text-amber-900">Shared with you as a viewer. You can try changes and copy the code, but they aren&apos;t saved.</p>}
       {!own && !viewOnly && fill.createdBy && <p className="text-xs text-slate-500">Shared with you by {fill.createdBy}. Your changes are saved to their section.</p>}
-      <p className="text-xs text-slate-500" aria-live="polite">
-        {viewOnly ? "View only." : saved === "saving" ? "Saving…" : saved === "error" ? "Couldn't save. Check your connection; your edits are still here." : "All changes saved."}
-      </p>
+      {viewOnly ? <p className="text-xs text-slate-500">View only.</p> : <SaveNote status={status} />}
+      <SaveFailed status={status} onRetry={saver.flush} />
     </div>
   );
 
@@ -167,9 +149,13 @@ export function FillView({ fillId }: { fillId: string }) {
               variant="danger"
               onClick={async () => {
                 if (!window.confirm(`Delete "${fill.title}"? This can't be undone.`)) return;
-                pending.current = null;
-                await store.deleteFill(fill.id);
-                router.push("/templates?tab=mine");
+                try {
+                  await store.deleteFill(fill.id);
+                  saver.cancel();
+                  router.push("/templates?tab=mine");
+                } catch (e) {
+                  alert(errorText(e));
+                }
               }}
             >
               Delete

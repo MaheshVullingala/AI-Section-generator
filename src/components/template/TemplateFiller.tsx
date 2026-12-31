@@ -24,7 +24,7 @@ const fieldDomId = (path: string) => `fld-${path.replace(/[^a-zA-Z0-9_-]/g, "_")
 export function TemplateFiller({
   tv,
   content,
-  onChange,
+  onChange: onContent,
   rootClass,
   top,
   below,
@@ -60,6 +60,24 @@ export function TemplateFiller({
       return () => clearTimeout(t);
     }
   }, [content]);
+
+  const open = useRef(true);
+  useEffect(() => {
+    open.current = true;
+    return () => {
+      open.current = false;
+    };
+  }, []);
+  /** Always starts from the newest content, so a change that arrives late (an upload) doesn't undo others made since. */
+  const change = useCallback(
+    (fn: (cur: FillContent) => FillContent) => {
+      // An upload that finishes after this form closed has nowhere to go.
+      if (!open.current) return;
+      contentRef.current = fn(contentRef.current);
+      onContent(contentRef.current);
+    },
+    [onContent],
+  );
 
   const membership = useMemo(() => groupMembership(scene, slots), [scene, slots]);
   // The field shown for each element: its visible content first, attribute fields only if that's all there is.
@@ -126,10 +144,10 @@ export function TemplateFiller({
       const clipped = slot.maxChars ? text.slice(0, slot.maxChars) : text;
       const prev = cur.values[ref.path] ?? templateValue(scene, slot);
       const value: FieldValue = slot.kind === "link" ? { ...(prev as LinkValue), text: clipped } : clipped;
-      onChange({ ...cur, values: { ...cur.values, [ref.path]: value } });
+      change((c) => ({ ...c, values: { ...c.values, [ref.path]: value } }));
       setActive(ref.path);
     },
-    [applied, fieldsByNode, onChange, scene],
+    [applied, fieldsByNode, change, scene],
   );
   const onEditEnd = useCallback(() => {
     typing.current = false;
@@ -156,7 +174,8 @@ export function TemplateFiller({
         value={content.values[path]}
         fallback={templateValue(scene, f)}
         onFocus={() => setActive(path)}
-        onChange={(v) => onChange({ ...content, values: v === undefined ? omit(content.values, path) : { ...content.values, [path]: v } })}
+        onChange={(v) => change((c) => ({ ...c, values: v === undefined ? omit(c.values, path) : { ...c.values, [path]: v } }))}
+        onPatch={(patch) => change((c) => ({ ...c, values: { ...c.values, [path]: { ...(c.values[path] ?? templateValue(scene, f)) as ImageValue, ...patch } } }))}
       />
     );
   };
@@ -172,8 +191,8 @@ export function TemplateFiller({
         const v = firstText ? (content.values[pathFor(fieldKey(firstText), key)] ?? templateValue(scene, firstText)) : "";
         return `${g.itemLabel} ${i + 1}${typeof v === "string" && v.trim() ? ` · ${v.trim().slice(0, 28)}` : ""}`;
       }}
-      onItems={(items, copyFrom) => {
-        let next = setItems(content, g, items, outerKey);
+      onItems={(items, copyFrom) => change((cur) => {
+        let next = setItems(cur, g, items, outerKey);
         if (copyFrom) {
           // Duplicate copies the item's content too.
           const [fromKey, toKey] = copyFrom.map((k) => (outerKey ? `${outerKey}.${k}` : k));
@@ -184,8 +203,8 @@ export function TemplateFiller({
           }
           next = { ...next, values };
         }
-        onChange(next);
-      }}
+        return next;
+      })}
       renderItem={(it) => {
         const key = outerKey ? `${outerKey}.${it.key}` : it.key;
         const inner = slots.fields.filter((f) => membership.get(f.node)?.group === g && membership.get(f.node)?.item === it.src);
@@ -202,17 +221,17 @@ export function TemplateFiller({
   );
 
   return (
-    <div className="grid min-h-[calc(100vh-3.5rem)] lg:grid-cols-[400px_1fr]">
-      <aside className="space-y-5 overflow-y-auto border-slate-200 bg-slate-50/90 p-4 lg:sticky lg:top-14 lg:h-[calc(100vh-3.5rem)] lg:border-r" aria-label="Content">
+    <div className="grid min-h-[calc(100vh-var(--f-header,4rem))] lg:grid-cols-[400px_1fr]">
+      <aside className="space-y-5 overflow-y-auto border-slate-200 bg-slate-50/90 p-4 lg:sticky lg:top-[var(--f-header,4rem)] lg:h-[calc(100vh-var(--f-header,4rem))] lg:border-r" aria-label="Content">
         {top}
         {slots.backgrounds.map((b) => (
           <Block key={b.node} title={b.label}>
             <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label={b.label}>
-              <Swatch on={!content.backgrounds[b.node]} label="As designed" onClick={() => onChange({ ...content, backgrounds: omit(content.backgrounds, b.node) })}>
+              <Swatch on={!content.backgrounds[b.node]} label="As designed" onClick={() => change((c) => ({ ...c, backgrounds: omit(c.backgrounds, b.node) }))}>
                 <span className="grid h-full place-items-center text-[10px] font-semibold text-slate-600">D</span>
               </Swatch>
               {b.options.map((o) => (
-                <Swatch key={o.value} on={content.backgrounds[b.node] === o.value} label={o.label} onClick={() => onChange({ ...content, backgrounds: { ...content.backgrounds, [b.node]: o.value } })} style={{ background: o.value }} />
+                <Swatch key={o.value} on={content.backgrounds[b.node] === o.value} label={o.label} onClick={() => change((c) => ({ ...c, backgrounds: { ...c.backgrounds, [b.node]: o.value } }))} style={{ background: o.value }} />
               ))}
             </div>
             {!b.options.length && <p className="text-xs text-slate-500">No other backgrounds were allowed for this template.</p>}
@@ -230,7 +249,7 @@ export function TemplateFiller({
                     role="radio"
                     aria-checked={on}
                     title={p.description}
-                    onClick={() => onChange({ ...content, animation: p.id === "default" ? undefined : p.id })}
+                    onClick={() => change((c) => ({ ...c, animation: p.id === "default" ? undefined : p.id }))}
                     className={cx("rounded border px-2 py-1.5 text-left text-xs", on ? "border-indigo-600 bg-indigo-50 text-indigo-900" : "border-slate-300 bg-white text-slate-700 hover:border-indigo-400")}
                   >
                     <span className="block font-medium">{p.label}</span>
@@ -254,7 +273,7 @@ export function TemplateFiller({
                     role="radio"
                     aria-checked={on}
                     title={m.description}
-                    onClick={() => onChange({ ...content, brandMotions: { ...content.brandMotions, [n.id]: m.id } })}
+                    onClick={() => change((c) => ({ ...c, brandMotions: { ...c.brandMotions, [n.id]: m.id } }))}
                     className={cx("flex flex-col items-center gap-1 rounded border p-1 text-[10px] leading-tight", on ? "border-indigo-600 bg-indigo-50 ring-1 ring-indigo-600" : "border-slate-200 bg-white hover:border-indigo-400")}
                   >
                     <BrandThumb element={n.brand!.element} motion={m.id} colors={n.brand!.colors} className="h-16 w-full rounded-sm" />
@@ -417,6 +436,7 @@ function FieldEditor({
   fallback,
   onFocus,
   onChange,
+  onPatch,
 }: {
   slot: FieldSlot;
   path: string;
@@ -425,6 +445,8 @@ function FieldEditor({
   fallback: FieldValue;
   onFocus: () => void;
   onChange: (v: FieldValue | undefined) => void;
+  /** Changes part of an image field as it is by then, not as it was when the change began. */
+  onPatch: (patch: Partial<ImageValue>) => void;
 }) {
   const v = value ?? fallback;
   const ref = useRef<HTMLDivElement>(null);
@@ -448,7 +470,7 @@ function FieldEditor({
     <div ref={ref} id={fieldDomId(path)} onFocus={onFocus} className={cx("space-y-1 rounded p-1 -m-1", active && "bg-indigo-50 ring-1 ring-indigo-300")}>
       {slot.kind === "text" && <TextInput slot={slot} label={slot.label} head={head} value={v as string} onChange={onChange} />}
       {slot.kind === "link" && <LinkInput slot={slot} head={head} value={v as LinkValue} onChange={onChange} />}
-      {slot.kind === "image" && <ImageInput head={head} value={v as ImageValue} onChange={onChange} />}
+      {slot.kind === "image" && <ImageInput head={head} value={v as ImageValue} onPatch={onPatch} />}
       {slot.kind === "icon" && <IconInput head={head} value={v as IconValue} onChange={onChange} />}
     </div>
   );
@@ -495,7 +517,7 @@ function LinkInput({ slot, head, value, onChange }: { slot: FieldSlot; head: Rea
   );
 }
 
-function ImageInput({ head, value, onChange }: { head: ReactNode; value: ImageValue; onChange: (v: ImageValue) => void }) {
+function ImageInput({ head, value, onPatch }: { head: ReactNode; value: ImageValue; onPatch: (patch: Partial<ImageValue>) => void }) {
   const fileRef = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -531,7 +553,7 @@ function ImageInput({ head, value, onChange }: { head: ReactNode; value: ImageVa
               setBusy(true);
               setError("");
               try {
-                onChange({ ...value, src: await uploadImage(file) });
+                onPatch({ src: await uploadImage(file) });
               } catch (err) {
                 setError(err instanceof Error ? err.message : String(err));
               } finally {
@@ -539,10 +561,10 @@ function ImageInput({ head, value, onChange }: { head: ReactNode; value: ImageVa
               }
             }}
           />
-          <Input aria-label="Image URL" placeholder="or paste an image URL" value={value.src.startsWith("data:") ? "" : value.src} onChange={(e) => onChange({ ...value, src: e.target.value })} className="py-1 font-mono text-[11px]" />
+          <Input aria-label="Image URL" placeholder="or paste an image URL" value={value.src.startsWith("data:") ? "" : value.src} onChange={(e) => onPatch({ src: e.target.value })} className="py-1 font-mono text-[11px]" />
         </div>
       </div>
-      <Input aria-label="Alt text" placeholder="Describe the image for screen readers" value={value.alt} onChange={(e) => onChange({ ...value, alt: e.target.value })} className="py-1.5" />
+      <Input aria-label="Alt text" placeholder="Describe the image for screen readers" value={value.alt} onChange={(e) => onPatch({ alt: e.target.value })} className="py-1.5" />
       {!value.alt.trim() && <p className="text-[11px] text-amber-700">Add alt text, unless the image is only decoration.</p>}
       {error && <p className="text-[11px] text-red-600">{error}</p>}
     </>

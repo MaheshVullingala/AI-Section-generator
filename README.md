@@ -47,11 +47,10 @@ The app is a standard Next.js server, so it runs on Vercel or on any Node.js hos
 - Set `ANTHROPIC_API_KEY`, `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` in the host's environment variables. The two public values are read at build time, so redeploy after changing them.
 - The API routes ask for up to 300 seconds (`maxDuration`), the limit on Vercel's Hobby plan. Each of the 3 designs is generated in its own request, so each gets the full limit.
 - Requests stay small: the browser leaves out saved versions and sends only the newest reference images Claude uses. Vercel rejects requests over 4.5 MB.
-- For email-link sign-in, add the app's URL to *Redirect URLs* in the Supabase project's auth settings. Password sign-in needs no change.
 
 ## Models
 
-All Claude calls go through `src/lib/claude.ts`. By default:
+All AI calls go through `src/lib/claude.ts`. On the company VM they go to JEDAI, the internal AI gateway (`ANTHROPIC_BASE_URL`). By default:
 
 | Job | Model | Env variable |
 |---|---|---|
@@ -77,33 +76,14 @@ Every Claude call logs one line with its token counts and an estimated cost, for
 
 On Vercel, find these under the project's Logs, filtered by `[claude]`.
 
-## Usage allowances
+## Accounts, roles, budgets and data
 
-With Supabase set up, every Claude call is saved to `section_gen.usage_events` with its tokens (input, output, cache read, cache write), estimated cost and cache savings, per person, project, section and model. Run `supabase/usage_allowances.sql` once in the Supabase SQL editor to create the tables.
+- **Data and sign-in** live in Imagio's own Supabase (the cloud project `imagio`, or the self-hosted stack on the VM). Without the Supabase variables everything stays in the browser and there's no sign-in, for local development only.
+- **Roles**: Admin, Web Designer and Web Developer design sections; Users fill approved templates and never trigger AI requests. Projects belong to a workspace or are personal, and can be shared.
+- **Budgets**: each person has a monthly AI allowance. At 100% AI requests pause and the person can ask an admin for more.
+- **Idle sign-out**: after 15 minutes without activity, with open work saved first (Admin > Settings).
 
-- Each person has a monthly allowance in USD, set by role: User $10, Admin no limit. People without a role are Users. (An existing database with the older creator/designer/developer/reviewer roles: run `supabase/roles_admin_user.sql` once.) Admins can change the role defaults, give someone a personal allowance, and set the team budget ($200 by default).
-- The header shows this month's spend. The chat warns at 70% and 90%. At 100% Claude requests pause (the API returns 402) and the person can send a **Request more**, which an admin approves or declines on the usage page. An approved amount adds to that person's limit for the month.
-- `/usage` shows your own usage. Admins also see team spend against the budget, tokens and cache savings, premium (Opus) spend, alerts (people near their limit, sections regenerated many times), pending requests, people, and spend by job, model and project.
-- Admins are people with the `admin` role in `section_gen.user_roles`. The first admin is superadmin@gmail.com.
-
-If the usage tables are missing, the app keeps working and logs `[usage]` errors, without tracking or limits.
-
-## Storage and sign-in
-
-Projects and sections go through the `Store` interface in `src/lib/storage.ts`.
-
-- **Shared (Supabase).** Set `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` (or `NEXT_PUBLIC_SUPABASE_ANON_KEY`) to content-intake's Supabase project. Data lives in the `section_gen` schema (projects and sections tables, row-level security). People sign in with their content-intake account (email and password, or an emailed link when password login is off there); this app never creates accounts. Access is limited to emails matching a pattern in `section_gen.allowed_emails`, and the API routes check the same thing, so only members can spend Claude credits. The `section_gen` schema must be listed under *Exposed schemas* in the Supabase API settings.
-- **Local.** Without those variables everything stays in the browser's `localStorage` and there's no sign-in.
-
-## Roles, review and templates
-
-There are two roles. **Admins** (rows in `section_gen.user_roles` with `role = 'admin'`) design sections with Claude, review them and publish them as templates. Everyone else on the access list is a **user**: they only see the template gallery and their own sections, and they never call Claude. Admins can use **View as user** in the header to see the app the way users do.
-
-1. **Send for review.** In a section's workspace, an admin clicks *Send for review*. Imagio drafts which parts are editable: text (with a character limit), images, icons, links and buttons, repeatable items (tabs and their panels stay paired, plus cards, hexagons, list items), the section background and the animation styles. Claude then renames the fields, tightens the limits and notes risks, such as a custom script that assumes a fixed number of items.
-2. **Review** (`/review`). The reviewer adjusts the editable parts, picks which design-system backgrounds and animation styles users may choose, tests the template as a user, ticks the checklist and approves. Approving publishes a template (`section_gen.templates`). Sending the section again later publishes a new version of the same template.
-3. **Fill** (`/templates`, `/f/[id]`). A user picks a template and edits the content in a form or by typing over text in the preview. They can add, remove, duplicate and reorder repeatable items within the limits, then export or copy the code. Layout and styles stay locked. A filled section stays on the template version it started from; when a newer version is approved, the user sees *Update available*, previews it and accepts it, and their content carries over.
-
-Uploaded images go to the public `forma-images` storage bucket. Run `supabase/templates.sql` once in the Supabase SQL editor to create the tables, policies and bucket, and to make projects and sections admin-only.
+Details: [docs/README.md](docs/README.md) (features, database, access rules), [docs/SETUP.md](docs/SETUP.md) (settings and setup), [deploy/vm/README.md](deploy/vm/README.md) (the VM).
 
 ## Project layout
 
@@ -125,4 +105,4 @@ src/components/template/    review, template gallery, template content editor
 
 ## Deploying
 
-Works on Vercel out of the box. Add `ANTHROPIC_API_KEY`, and the two `NEXT_PUBLIC_SUPABASE_*` variables for shared storage, in the project's environment variables. In content-intake's Supabase Auth settings, add the deployed URL to the redirect URLs so emailed sign-in links work. Generation routes set `maxDuration = 300` seconds.
+Works on Vercel out of the box. Add `ANTHROPIC_API_KEY`, and the two `NEXT_PUBLIC_SUPABASE_*` variables for shared storage, in the project's environment variables. Generation routes set `maxDuration = 300` seconds.

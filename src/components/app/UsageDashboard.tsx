@@ -4,7 +4,7 @@ import { allowanceLevel, fetchAllowance, publishAllowance, usd, usedFraction, ty
 import { sg, supabase } from "@/lib/supabase";
 import type { Allowance } from "@/lib/types";
 import { Button, Card, Input, Select, cx } from "../ui";
-import { ROLE_LABELS, type RoleName } from "./AuthGate";
+import { ROLE_LABELS, useRole, type RoleName } from "./AuthGate";
 import { Shell } from "./Shell";
 import { RequestMore } from "./Usage";
 
@@ -62,6 +62,8 @@ const tokens = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 
 const money = (n: number) => (n > 0 && n < 0.01 ? "<$0.01" : `$${n.toFixed(2)}`);
 /** "design:clean" -> "design", "refine:focused" -> "refine". Labels with "(turn 2)" are the same job. */
 const job = (label: string) => label.split(/[:\s]/)[0] || label;
+/** The app calls the AI "Imagio", so models show by their tier, not by the vendor's names. */
+const modelName = (m: string) => (/opus/i.test(m) ? "Imagio Premium" : /sonnet/i.test(m) ? "Imagio Standard" : /haiku/i.test(m) ? "Imagio Light" : m.replace(/claude|anthropic/gi, "Imagio"));
 const JOB_NAMES: Record<string, string> = { brief: "Brief chat", design: "Designs", refine: "Refinements" };
 
 function Meter({ fraction, level, className }: { fraction: number | null; level: AllowanceLevel; className?: string }) {
@@ -165,7 +167,7 @@ export function UsageDashboard() {
     return (
       <Shell crumbs={[{ label: "Usage" }]}>
         <Card>
-          <p className="text-sm text-slate-600">Usage tracking isn&apos;t set up here. It needs shared storage (Supabase) and the usage tables from supabase/usage_allowances.sql.</p>
+          <p className="text-sm text-slate-600">Usage tracking isn&apos;t set up here. It needs shared storage (Supabase) and the usage tables from supabase/migrations.</p>
         </Card>
       </Shell>
     );
@@ -194,7 +196,7 @@ export function UsageDashboard() {
               me.pending_usd > 0 && <p className="text-xs text-amber-700">Your request for {usd(me.pending_usd)} more is waiting for an admin.</p>
             )}
             <p className="text-xs text-slate-500">
-              Costs are estimates from the token counts each request returns, at Anthropic&apos;s standard prices. Ticking Premium (Opus) costs about twice as much as a normal request.
+              Costs are estimates from the token counts each request returns, at standard list prices. Ticking Premium costs about twice as much as a normal request.
             </p>
           </Card>
           {!!mine.length && (
@@ -204,7 +206,7 @@ export function UsageDashboard() {
                 <span key="l">
                   {JOB_NAMES[job(e.label)] ?? e.label} <span className="text-xs text-slate-500">{new Date(e.created_at).toLocaleString()}</span>
                 </span>,
-                e.model + (e.premium ? " (premium)" : ""),
+                modelName(e.model) + (e.premium ? " (premium)" : ""),
                 money(num(e.cost_usd)),
               ])}
               empty=""
@@ -225,6 +227,8 @@ export function AdminDashboard({ month, onChange }: { month: string; onChange: (
   const [requests, setRequests] = useState<Request[]>([]);
   const [settings, setSettings] = useState<Settings | null>(null);
   const [projects, setProjects] = useState<Record<string, string>>({});
+  const { email: myEmail } = useRole();
+  const isMe = (email: string) => !!myEmail && email.toLowerCase() === myEmail.toLowerCase();
   const [error, setError] = useState("");
 
   const load = useCallback(async () => {
@@ -291,7 +295,7 @@ export function AdminDashboard({ month, onChange }: { month: string; onChange: (
     return [...m.entries()].sort((a, b) => b[1].cost - a[1].cost);
   };
   const byProject = groupBy((e) => e.project_id ?? "(none)");
-  const byModel = groupBy((e) => e.model);
+  const byModel = groupBy((e) => modelName(e.model));
   const byJob = groupBy((e) => job(e.label));
 
   // Alerts: people near their limit, and sections regenerated many times this month.
@@ -327,7 +331,7 @@ export function AdminDashboard({ month, onChange }: { month: string; onChange: (
         />
         <Stat label="Tokens" value={tokens(totals.input + totals.output + totals.cacheRead + totals.cacheWrite)} sub={`${tokens(totals.input)} in · ${tokens(totals.output)} out · ${tokens(totals.cacheRead)} cached`} />
         <Stat label="Saved by caching" value={money(totals.savings)} sub={`${tokens(totals.cacheRead)} tokens read from the cache`} />
-        <Stat label="Premium (Opus)" value={money(totals.premium)} sub={totals.cost ? `${Math.round((totals.premium / totals.cost) * 100)}% of spend` : "No spend yet"} />
+        <Stat label="Premium" value={money(totals.premium)} sub={totals.cost ? `${Math.round((totals.premium / totals.cost) * 100)}% of spend` : "No spend yet"} />
       </div>
 
       {(teamLevel === "warn" || teamLevel === "high" || teamLevel === "over" || nearLimit.length > 0 || designsBySection.length > 0) && (
@@ -391,6 +395,8 @@ export function AdminDashboard({ month, onChange }: { month: string; onChange: (
                 value={p.role}
                 aria-label={`Role for ${p.email}`}
                 className="w-32 py-1 text-xs"
+                disabled={isMe(p.email)}
+                title={isMe(p.email) ? "You can't change your own role. Ask another admin." : undefined}
                 onChange={(e) => run(() => sg().from("user_roles").upsert({ email: p.email, role: e.target.value, monthly_usd: ur?.monthly_usd ?? null }))}
               >
                 {roles.map((r) => (
@@ -415,8 +421,8 @@ export function AdminDashboard({ month, onChange }: { month: string; onChange: (
           })}
           empty="Nobody has used Imagio this month."
         />
-        <AddPerson roles={roles} onAdd={(email, role) => run(() => sg().from("user_roles").upsert({ email, role }))} />
-        <p className="text-xs text-slate-500">People not listed here are Creators. Access to Imagio itself is still set by the access list (allowed emails).</p>
+        <AddPerson roles={roles} onAdd={(email, role) => isMe(email) ? setError("You can't change your own role. Ask another admin.") : run(() => sg().from("user_roles").upsert({ email, role }))} />
+        <p className="text-xs text-slate-500">People not listed here are Users. Access to Imagio itself is still set by the access list (allowed emails).</p>
       </Section>
 
       <div className="grid gap-10 lg:grid-cols-2">
@@ -469,7 +475,7 @@ export function AdminDashboard({ month, onChange }: { month: string; onChange: (
                 Team budget per month
                 <NumberCell value={settings.team_monthly_usd} label="Team budget per month" onSave={(v) => run(() => sg().from("budget_settings").update({ team_monthly_usd: v ?? 0, updated_at: new Date().toISOString() }).eq("id", true))} />
               </label>
-              <span className="text-slate-500">Warnings at {warn.map((w) => `${Math.round(w * 100)}%`).join(" and ")} of each allowance and the team budget. Requests pause at 100%.</span>
+              <span className="text-slate-500">Warnings at {warn.map((w) => `${Math.round(w * 100)}%`).join(" and ")} of each allowance and the team budget. A person&apos;s requests pause at 100% of their allowance. The team budget only warns.</span>
             </div>
           )}
         </Card>

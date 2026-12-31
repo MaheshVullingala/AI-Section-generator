@@ -1,3 +1,4 @@
+import { splitList } from "../scene/compile";
 import type { DesignSystem } from "../types";
 
 /**
@@ -112,7 +113,7 @@ export function cleanStyle(raw: unknown, base: PdfStyle = DEFAULT_STYLE): PdfSty
 export function cleanRoles(raw: unknown, ds: DesignSystem): Partial<Record<Role, string>> {
   const r = (raw ?? {}) as Record<string, unknown>;
   const out: Partial<Record<Role, string>> = {};
-  for (const role of ROLES) if (typeof r[role] === "string" && r[role] in ds.colors) out[role] = r[role] as string;
+  for (const role of ROLES) if (typeof r[role] === "string" && Object.hasOwn(ds.colors, r[role])) out[role] = r[role] as string;
   return out;
 }
 
@@ -147,7 +148,9 @@ const contrast = (a: number, b: number) => (Math.max(a, b) + 0.05) / (Math.min(a
  * otherwise by name (primary, text, border, ...) and lightness. Values are CSS, linked to
  * the design-system variables so a token change still flows through.
  */
-export function resolvePalette(ds: DesignSystem, roles: Partial<Record<Role, string>> = {}): Record<Role, string> {
+export function resolvePalette(ds: DesignSystem, chosen: Partial<Record<Role, string>> = {}): Record<Role, string> {
+  // A color the template picked may have been renamed or removed since; those roles go by name again.
+  const roles = cleanRoles(chosen, ds);
   const entries = Object.entries(ds.colors).filter(([, v]) => luminance(v) != null);
   const lum = (k: string) => luminance(ds.colors[k]) ?? 0.5;
   const find = (re: RegExp, ok: (k: string) => boolean = () => true, not = /contrast|inverse|on-|hover|active/) =>
@@ -249,10 +252,7 @@ export function scopeCss(css: string, root: string): string {
     else if (head.startsWith("@")) {
       /* other at-rules are dropped */
     } else if (head) {
-      const sel = head
-        .split(",")
-        .map((s) => s.trim())
-        .filter(Boolean)
+      const sel = splitList(head)
         .map((s) => {
           if (/^(:root|html|body)$/i.test(s)) return `.${root}`;
           if (/^(html|body)\s+/i.test(s)) s = s.replace(/^(html|body)\s+/i, "");
