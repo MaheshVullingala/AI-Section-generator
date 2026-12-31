@@ -6,6 +6,7 @@ import { DEFAULT_BREAKPOINTS } from "../tokens";
 import {
   brandWarnings,
   diffScenes,
+  diffSize,
   effectiveStyle,
   minimalPatch,
   parseEditIntent,
@@ -143,5 +144,17 @@ describe("failed edits", () => {
     expect(() => parseRefineResponse('<rationale>x</rationale><patch>{"nodes":[{"id":"nope","tag":"p"}]}</patch>', scene)).toThrow();
     expect(() => parseRefineResponse("<patch>{not json</patch>", scene)).toThrow();
     expect(scene).toEqual(snapshot);
+  });
+});
+
+describe("a change to the section's script", () => {
+  it("counts as a change and is carried onto a newer version", () => {
+    const before = { ...journeyScene(), customJs: "a()" };
+    const after = { ...before, customJs: "b()" };
+    const diff = diffScenes(before, after);
+    expect(diffSize(diff)).toBe(1);
+    const patch = minimalPatch(before, after, diff);
+    expect(rebasePatch(before, setText(before, "title", "New"), patch)).toMatchObject({ ok: true, scene: { customJs: "b()" } });
+    expect(rebasePatch(before, { ...before, customJs: "c()" }, patch)).toMatchObject({ ok: false });
   });
 });

@@ -1,13 +1,15 @@
 "use client";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { BUSINESS_TYPES } from "@/lib/catalog";
 import { store } from "@/lib/storage";
 import type { Project } from "@/lib/types";
 import { DesignSystemEditor } from "../DesignSystemEditor";
 import { Button, Card, Field, Input, Select, Textarea } from "../ui";
 import { Shell } from "./Shell";
+import { errorText, LoadFailed } from "./Status";
+import { useUnsaved } from "@/lib/unsaved";
 import { useRole } from "./AuthGate";
 
 const CMS = ["Any / plain HTML", "WordPress (Custom HTML block)", "Webflow (Embed)", "Shopify (Custom Liquid)", "HubSpot", "Framer (Embed)", "Squarespace (Code block)"];
@@ -17,33 +19,73 @@ export function ProjectSettings({ projectId }: { projectId: string }) {
   const isNew = useSearchParams().get("new") === "1";
   const [project, setProject] = useState<Project | null | undefined>(undefined);
   const [saved, setSaved] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [dirty, setDirty] = useState(false);
+  const [loadError, setLoadError] = useState("");
+  /** The newest edits, to tell whether something changed while a save ran. */
+  const latest = useRef<Project | null>(null);
   const [error, setError] = useState("");
   const { workspaces, userId, isAdmin } = useRole();
 
   useEffect(() => {
     let live = true;
-    store.getProject(projectId).then((p) => live && setProject(p));
+    store
+      .getProject(projectId)
+      .then((p) => {
+        if (!live) return;
+        latest.current = p;
+        setProject(p);
+      })
+      .catch((e) => live && setLoadError(errorText(e)));
     return () => {
       live = false;
     };
   }, [projectId]);
+  useEffect(() => {
+    if (!dirty) return;
+    const onLeave = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener("beforeunload", onLeave);
+    return () => window.removeEventListener("beforeunload", onLeave);
+  }, [dirty]);
+
+  /** Stores what's on screen. True when it's stored. */
+  const storeNow = async () => {
+    const sent = latest.current;
+    if (!sent) return false;
+    setError("");
+    setSaving(true);
+    try {
+      const stored = await store.saveProject(sent);
+      // Something was changed while this saved: it stays on screen, waiting for the next save.
+      if (latest.current !== sent) return false;
+      latest.current = stored;
+      setProject(stored);
+      setDirty(false);
+      setSaved(true);
+      return true;
+    } catch (e) {
+      setError(errorText(e));
+      return false;
+    } finally {
+      setSaving(false);
+    }
+  };
+  useUnsaved(dirty, storeNow);
+
+  if (loadError) return <LoadFailed error={loadError} />;
 
   if (project === undefined) return <Shell>Loading…</Shell>;
   if (!project) return <Shell>Project not found.</Shell>;
 
   const patch = (p: Partial<Project>) => {
+    if (project.access === "view") return;
     setSaved(false);
-    setProject({ ...project, ...p });
+    setDirty(true);
+    latest.current = { ...(latest.current ?? project), ...p };
+    setProject(latest.current);
   };
   const save = async () => {
-    setError("");
-    try {
-      await store.saveProject(project);
-      setSaved(true);
-      if (isNew) router.push(`/p/${project.id}`);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    }
+    if ((await storeNow()) && isNew) router.push(`/p/${project.id}`);
   };
   const remove = async () => {
     if (!window.confirm(`Delete "${project.name}" and all its sections? This can't be undone.`)) return;
@@ -58,20 +100,21 @@ export function ProjectSettings({ projectId }: { projectId: string }) {
   const viewOnly = project.access === "view";
   const mine = !project.ownerId || project.ownerId === userId;
   const inWs = !!project.workspaceId && workspaces.some((w) => w.id === project.workspaceId);
-  // Moving is for the owner, workspace members and admins, not for people it was shared with.
-  const canMove = !!userId && !viewOnly && (mine || inWs || isAdmin);
+  // Moving and deleting are for the owner, workspace members and admins, not for people it was shared with.
+  const mayManage = !viewOnly && (mine || inWs || isAdmin);
+  const canMove = !!userId && mayManage;
 
   return (
     <Shell
       crumbs={[{ label: project.name, href: isBlank ? undefined : `/p/${project.id}` }, { label: "Settings" }]}
       actions={
         <>
-          {saved && <span className="text-sm text-emerald-700">Saved</span>}
-          {!viewOnly && <Button onClick={save}>{isNew ? "Save and continue" : "Save"}</Button>}
+          {saved ? <span className="text-sm text-emerald-700">Saved</span> : dirty ? <span className="text-sm text-amber-700">Unsaved changes</span> : null}
+          {!viewOnly && <Button onClick={save} disabled={saving}>{saving ? "Saving…" : isNew ? "Save and continue" : "Save"}</Button>}
         </>
       }
     >
-      <div className="space-y-6">
+      <fieldset disabled={viewOnly} className="min-w-0 space-y-6">
         {error && (
           <p role="alert" className="rounded-sm border-l-2 border-red-600 bg-red-50 px-3 py-2 text-sm text-red-800">
             {error}
@@ -153,7 +196,7 @@ export function ProjectSettings({ projectId }: { projectId: string }) {
         </Card>
 
         <div className="flex items-center justify-between">
-          {!isBlank && !viewOnly ? (
+          {!isBlank && mayManage ? (
             <Button variant="danger" onClick={remove}>
               Delete project
             </Button>
@@ -162,9 +205,9 @@ export function ProjectSettings({ projectId }: { projectId: string }) {
               Back home
             </Link>
           )}
-          {!viewOnly && <Button onClick={save}>{isNew ? "Save and continue" : "Save"}</Button>}
+          {!viewOnly && <Button onClick={save} disabled={saving}>{saving ? "Saving…" : isNew ? "Save and continue" : "Save"}</Button>}
         </div>
-      </div>
+      </fieldset>
     </Shell>
   );
 }

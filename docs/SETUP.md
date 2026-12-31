@@ -21,7 +21,7 @@ One page with everything needed to run Imagio, on a PC for development or on the
 | Sign-in | Supabase Auth (email + password) |
 | Data API | Supabase REST (PostgREST), with row-level security |
 | File storage | Supabase Storage, bucket `forma-images` |
-| AI | Anthropic API through the official `@anthropic-ai/sdk` |
+| AI | JEDAI on the VM (or the Anthropic API directly), through `@anthropic-ai/sdk` |
 | Other libraries | `@supabase/supabase-js`, `pdfjs-dist` (PDF reading), `zod` (input checks) |
 | Tests and checks | Vitest, ESLint, TypeScript |
 | VM hosting | Docker or Podman, nginx in front, RHEL 9 |
@@ -50,6 +50,7 @@ you must rebuild (or restart `npm run dev`).
 
 | Variable | Purpose | Default |
 |---|---|---|
+| `ANTHROPIC_BASE_URL` | Address of the AI gateway. On the VM this is JEDAI's address. | `https://api.anthropic.com` |
 | `CLAUDE_GENERATE_MODEL` | Model for the 3 designs | `claude-sonnet-5-5` |
 | `CLAUDE_REFINE_MODEL` | Model for refinements, PDF reading, image parts, template review | `claude-sonnet-5-5` |
 | `CLAUDE_PREMIUM_MODEL` | Model when **Premium** is ticked | `claude-opus-5-5` |
@@ -82,11 +83,13 @@ All tables, functions, access rules and the storage bucket are created by the fi
 1. `20261212000000_imagio_schema.sql`: the base schema.
 2. `20261216000000_team_roles_workspaces.sql`: Web Designer / Web Developer roles, the Can approve
    switch, team workspaces and sharing.
+3. `20261230000000_access_and_budget_fixes.sql`: tighter access rules and budget counting, and the idle sign-out
+   setting. Safe to run more than once, before or after the matching app version. It deletes nothing.
 
 Table-by-table details are in [README.md](README.md#database).
 
-**Cloud project imagio (local PC):** file 1 is already applied. Run file 2 once: Supabase dashboard >
-SQL Editor > paste the file's contents > Run. Then check, in the Supabase dashboard:
+**Cloud project imagio (local PC):** file 1 is already applied. Run files 2 and 3 once, in order: Supabase
+dashboard > SQL Editor > paste the file's contents > Run. Then check, in the Supabase dashboard:
 - Project Settings > Data API > **Exposed schemas** includes `section_gen`.
   (Without it, sign-in works but the app says "No access yet".)
 
@@ -136,6 +139,10 @@ Who gets in:
   or editor (**Share** on the project page). Users' filled templates stay private until they
   share them the same way.
 
+- **Idle sign-out**: people are signed out after 15 minutes without activity. Their changes are saved
+  first, and a message a minute before lets them stay. Change the time (5 to 480 minutes) in
+  **Admin > Settings**. While a design or PDF is being made, it waits up to 30 minutes for it.
+
 Supabase Auth settings:
 
 | Setting | Cloud (Dashboard > Authentication) | VM (`/opt/imagio/supabase/.env`) |
@@ -156,10 +163,12 @@ Then create that account in Supabase (Studio > Authentication > Add user, with a
 
 ## 5. AI / LLM calls
 
-- **Provider:** Anthropic API (`https://api.anthropic.com`), key `ANTHROPIC_API_KEY`.
-  The server must reach that address over HTTPS (port 443).
-- **Only the server calls it**, from the routes below. Every route needs a signed-in **admin**
-  and checks the person's monthly allowance first. Each call is logged in
+- **On the VM: JEDAI**, the company's AI gateway. `ANTHROPIC_BASE_URL` in `imagio-app.env` holds its
+  address and `ANTHROPIC_API_KEY` the key it expects. Restart the app after changing either.
+- **Without `ANTHROPIC_BASE_URL`** the app calls `https://api.anthropic.com` directly.
+- The server must reach whichever address is used over HTTPS (port 443).
+- **Only the server calls it**, from the routes below. Every route needs someone signed in from the
+  **design team** (admin, Web Designer or Web Developer) and checks the person's monthly allowance first. Each call is logged in
   `section_gen.usage_events` with tokens and estimated cost, and in the server log as one line.
 
 | Route | Used for | Model (default) | Effort |
@@ -178,6 +187,10 @@ Notes:
 - Prompt caching is on, so repeated context (design system, brief) is cheaper.
 - A request the small brief model declines is retried once on `claude-sonnet-5-5`.
 - At 100% of the monthly allowance, AI routes return HTTP 402 until an admin approves more.
+  Requests still running count towards it. The team budget only warns, it doesn't stop anyone.
+- If the allowance can't be read from the database, AI routes return HTTP 503 instead of running unchecked.
+- Costs are estimates from the model name in the reply. Names the app doesn't know are priced as the
+  closest family (Haiku, Sonnet or Opus), or as Sonnet if none fits.
 
 ---
 
@@ -260,7 +273,7 @@ Full VM walk-through: [deploy/vm/README.md](../deploy/vm/README.md).
 | 8200 | Image upscaler inside the Imagio stack (optional) | Not published; the app container only |
 | 5432 | Postgres inside the Imagio stack | Not published; containers only |
 | 8000 | content-intake's own Supabase gateway (default), untouched | — |
-| 443 out | `api.anthropic.com` (AI) and, for the one-time copy, the cloud database pooler (5432 out) | Outbound from the VM |
+| 443 out | The AI gateway (JEDAI, or `api.anthropic.com`) and, for the one-time copy, the cloud database pooler (5432 out) | Outbound from the VM |
 
 Change 3100 with `IMAGIO_APP_PORT` and 8100 with `API_GW_HTTP_PORT`/`KONG_HTTP_PORT` in the
 Supabase `.env` if they clash with something else.

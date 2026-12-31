@@ -59,8 +59,7 @@ export function SectionActions({
       const t = name.trim();
       if (t && t !== section.title) {
         const next = { ...section, title: t };
-        await store.saveSection(next);
-        onRenamed({ ...next, updatedAt: Date.now() });
+        onRenamed(await store.saveSection(next));
       }
       setRenaming(false);
     });
@@ -125,8 +124,7 @@ export function SectionActions({
                   run(async () => {
                     setMenuOpen(false);
                     const copy = duplicateSection(section);
-                    await store.saveSection(copy);
-                    onDuplicated(copy);
+                    onDuplicated(await store.saveSection(copy));
                   })
                 }
               >
@@ -140,8 +138,7 @@ export function SectionActions({
                     run(async () => {
                       setMenuOpen(false);
                       const next: Section = { ...section, kind: isPage ? "section" : "page" };
-                      await store.saveSection(next);
-                      onMoved({ ...next, updatedAt: Date.now() });
+                      onMoved(await store.saveSection(next));
                     })
                   }
                 >

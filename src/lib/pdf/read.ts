@@ -8,6 +8,21 @@ import type { PageBox } from "./types";
  * The PDF itself never leaves the browser; only page pictures and text are sent.
  */
 
+/** Decoders for JPEG2000 and fax-type (JBIG2) pictures, common in scans. Without them those pages come out white. */
+const DECODERS: Record<string, () => URL> = {
+  "openjpeg.wasm": () => new URL("pdfjs-dist/wasm/openjpeg.wasm", import.meta.url),
+  "jbig2.wasm": () => new URL("pdfjs-dist/wasm/jbig2.wasm", import.meta.url),
+};
+class Decoders {
+  async fetch({ filename }: { filename: string }): Promise<Uint8Array> {
+    const url = DECODERS[filename]?.();
+    if (!url) throw new Error(`${filename} isn't part of Imagio.`);
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`Couldn't load ${filename} (${res.status}).`);
+    return new Uint8Array(await res.arrayBuffer());
+  }
+}
+
 let lib: Promise<typeof import("pdfjs-dist")> | null = null;
 function pdfjs() {
   lib ??= import("pdfjs-dist").then((m) => {
@@ -24,7 +39,7 @@ export async function openPdf(file: File): Promise<PDFDocumentProxy> {
   if (file.size > MAX_BYTES) throw new Error(`${file.name} is over 80 MB. Split it or compress it first.`);
   const { getDocument } = await pdfjs();
   try {
-    return await getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise;
+    return await getDocument({ data: new Uint8Array(await file.arrayBuffer()), BinaryDataFactory: Decoders, useWorkerFetch: false }).promise;
   } catch (e) {
     const msg = (e as Error).message || "";
     if (/password/i.test(msg)) throw new Error(`${file.name} is password protected. Remove the password and try again.`);

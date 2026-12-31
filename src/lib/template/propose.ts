@@ -57,6 +57,9 @@ const ATTR_LABEL: Record<string, string> = { title: "Tooltip", "aria-label": "Sc
 /** Human text kept in attributes (shown by a script on hover, or as a tooltip): words, not ids, numbers or links. */
 function attrFields(n: SceneNode): FieldSlot[] {
   const out: FieldSlot[] = [];
+  // What the text changes to when a toggle is switched on, such as the yearly price.
+  const alt = n.attrs?.["data-alt"]?.trim();
+  if (alt && isLeaf(n) && n.tag !== "img") out.push({ node: n.id, kind: "text", attr: "data-alt", label: "Text when switched on", maxChars: maxCharsFor(alt), ...(alt.length > 60 ? { multiline: true } : {}) });
   for (const [k, v] of Object.entries(n.attrs ?? {})) {
     if (!ATTR_OK.test(k) || k === "data-sg-id" || /^data-(count|tags|filter|target|panel|alt)$/.test(k)) continue;
     const t = v.trim();

@@ -302,5 +302,14 @@ export function sourceStats(src: CanvasImageSource, w: number, h: number): Stats
 export type Format = "jpeg" | "png" | "webp";
 
 export function toBlob(c: HTMLCanvasElement, format: Format, quality: number): Promise<Blob> {
-  return new Promise((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error("Couldn't encode the image."))), `image/${format}`, quality));
+  let out = c;
+  if (format === "jpeg") {
+    // JPG has no see-through pixels: put them on white, or the browser makes them black.
+    out = canvas(c.width, c.height);
+    const ctx = out.getContext("2d")!;
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(0, 0, out.width, out.height);
+    ctx.drawImage(c, 0, 0);
+  }
+  return new Promise((res, rej) => out.toBlob((b) => (b ? res(b) : rej(new Error("Couldn't encode the image."))), `image/${format}`, quality));
 }

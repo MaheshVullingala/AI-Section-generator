@@ -4,6 +4,8 @@ import { authHeaders } from "@/lib/supabase";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useAutosave } from "@/lib/autosave";
+import { whileBusy } from "@/lib/unsaved";
 import { extractLinks, fileToDataUrl } from "@/lib/images";
 import { compileScene } from "@/lib/scene/compile";
 import { findNode } from "@/lib/scene/ops";
@@ -15,7 +17,7 @@ import { briefFromEnhanced, type EnhanceResult } from "@/lib/refine/brief";
 import { type EditIntent, type EditMeta, rebasePatch, type SceneDiff, type ScenePatch, type ValidationCheck } from "@/lib/refine/edit";
 import { uid } from "@/lib/tokens";
 import { ERROR_DETAIL, retryPlan } from "@/lib/errors";
-import type { Allowance, BrandPick, ChatImage, ChatMessage, Project, SavedSection, Section, SectionSpec, Variant } from "@/lib/types";
+import type { Allowance, BrandPick, ChatImage, ChatMessage, Project, SavedSection, Section, SectionSpec, SectionVersion, Variant } from "@/lib/types";
 import { BRAND_ELEMENTS, brandElement } from "@/lib/brand/elements";
 import { brandMotion, motionsFor } from "@/lib/brand/motions";
 import { BrandThumb } from "../BrandThumb";
@@ -29,6 +31,7 @@ import { Badge } from "../template/ReviewSection";
 import { useRole, useSession } from "./AuthGate";
 import { EnhanceCard, type EnhanceState } from "./EnhanceCard";
 import { Shell } from "./Shell";
+import { errorText, LoadFailed, SaveFailed, SaveNote } from "./Status";
 import { AllowanceNotice } from "./Usage";
 
 type VariantResult = { ok: true; variant: Variant } | { ok: false; direction: string; error: string };
@@ -73,6 +76,9 @@ const PREMIUM_KEY = "forma.premium";
 
 /** Claude only sees the newest reference images (see /api/chat), so older ones aren't uploaded. */
 const MAX_SENT_IMAGES = 4;
+/** The server's own limits on a chat (src/lib/server/request.ts). Longer chats send their newest part. */
+const MAX_SENT_MESSAGES = 200;
+const MAX_MESSAGE_CHARS = 20_000;
 
 /**
  * The section as the server needs it. Hosts cap request size (4.5 MB on Vercel),
@@ -93,7 +99,11 @@ function slimSection(s: Section): Section {
     versions: [],
     variants: [],
     draft: undefined,
-    messages: s.messages.map((m) => (m.images ? { ...m, images: m.images.map((img) => (keep.has(img) ? img : { ...img, dataUrl: "" })) } : m)),
+    messages: s.messages.slice(-MAX_SENT_MESSAGES).map((m) => ({
+      ...m,
+      text: m.text.slice(0, MAX_MESSAGE_CHARS),
+      ...(m.images ? { images: m.images.map((img) => (keep.has(img) ? img : { ...img, dataUrl: "" })) } : {}),
+    })),
   };
 }
 
@@ -101,12 +111,12 @@ async function callChat(payload: { section: Section } & Record<string, unknown>,
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const res = await fetch("/api/chat", {
+    const res = await whileBusy(fetch("/api/chat", {
       method: "POST",
       headers: { "Content-Type": "application/json", ...(await authHeaders()) },
       body: JSON.stringify({ ...payload, section: slimSection(payload.section) }),
       signal: controller.signal,
-    });
+    }));
     const data = (await res.json().catch(() => ({}))) as ChatResponse & { error?: string; allowance?: Allowance };
     // Every reply carries the updated monthly allowance; share it with the meters.
     publishAllowance(data.allowance);
@@ -126,11 +136,11 @@ async function callChat(payload: { section: Section } & Record<string, unknown>,
 }
 
 async function callEnhance(payload: Record<string, unknown>): Promise<EnhanceState & { usage?: unknown }> {
-  const res = await fetch("/api/enhance", {
+  const res = await whileBusy(fetch("/api/enhance", {
     method: "POST",
     headers: { "Content-Type": "application/json", ...(await authHeaders()) },
     body: JSON.stringify(payload),
-  });
+  }));
   const data = (await res.json().catch(() => ({}))) as { error?: string; allowance?: Allowance } & Omit<EnhanceState, "original">;
   publishAllowance(data.allowance);
   if (!res.ok || data.error) throw new Error(data.error || `Something went wrong. Try again.${ERROR_DETAIL}Request failed (${res.status}).`);
@@ -296,6 +306,9 @@ export function Workspace({ sectionId }: { sectionId: string }) {
   const role = useRole();
   const [section, setSection] = useState<Section | null | undefined>(undefined);
   const [project, setProject] = useState<Project | null>(null);
+  const [loadError, setLoadError] = useState("");
+  /** Changes when a version is added here, so the editor reopens on it. */
+  const [editorRev, setEditorRev] = useState(0);
   const [text, setText] = useState("");
   const [images, setImages] = useState<ChatImage[]>([]);
   const [brand, setBrand] = useState<BrandPick[]>([]);
@@ -305,6 +318,8 @@ export function Workspace({ sectionId }: { sectionId: string }) {
   /** Designs that have arrived while the others are still generating. */
   const [partial, setPartial] = useState<Variant[]>([]);
   const [selected, setSelected] = useState<{ id: string; name: string } | null>(null);
+  /** Goes up each time "Whole section" is pressed, to clear the editor's selection too. */
+  const [clearSelection, setClearSelection] = useState(0);
   const [allowance] = useAllowance();
   const overAllowance = allowanceLevel(allowance) === "over";
   // Premium (Opus) is off by default and remembered per browser. The composer only
@@ -328,6 +343,14 @@ export function Workspace({ sectionId }: { sectionId: string }) {
   const [enhance, setEnhance] = useState<EnhanceState | null>(null);
   const [enhancing, setEnhancing] = useState(false);
   const workingScene = useRef<Scene | undefined>(undefined);
+  /** True while the design in the editor has edits that aren't a version yet. */
+  const unsavedEdits = useRef(false);
+  /** The edited design last saved as (part of) a version, so the closing editor doesn't store it as a draft again. */
+  const absorbed = useRef<Scene | undefined>(undefined);
+  /** True once the person has edited the enhanced brief, so new suggestions leave it alone. */
+  const editedBrief = useRef(false);
+  /** One AI request at a time, also for two quick presses of Enter. */
+  const inFlight = useRef(false);
   const listRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   /** The newest copy of the section, set whenever it is loaded or saved. */
@@ -363,7 +386,7 @@ export function Workspace({ sectionId }: { sectionId: string }) {
       } catch {
         /* no brief */
       }
-    })();
+    })().catch((e) => live && setLoadError(errorText(e)));
     return () => {
       live = false;
     };
@@ -378,29 +401,49 @@ export function Workspace({ sectionId }: { sectionId: string }) {
   useEffect(() => {
     viewOnly.current = project?.access === "view";
   }, [project]);
-  const persist = useCallback(async (s: Section) => {
-    sectionRef.current = s;
-    setSection(s);
-    if (viewOnly.current) return;
-    try {
-      await store.saveSection(s);
-    } catch (e) {
-      alert(e instanceof Error ? e.message : String(e));
-    }
+  const onSaved = useCallback((stored: Section, sent: Section) => {
+    // Pick up what others saved meanwhile, unless this copy has changed again (then the next save does).
+    if (sectionRef.current !== sent) return;
+    sectionRef.current = stored;
+    setSection(stored);
   }, []);
+  const { saver, status: saveStatus } = useAutosave<Section>(store.saveSection, onSaved);
+  /** Shows and stores the section. Resolves to false when it couldn't be stored (it's tried again, and the page says so). */
+  const persist = useCallback(
+    async (s: Section): Promise<boolean> => {
+      sectionRef.current = s;
+      setSection(s);
+      return viewOnly.current ? true : saver.queue(s);
+    },
+    [saver],
+  );
+  /** Changes the newest copy of the section. Use this after any wait: the section may have changed by then. */
+  const change = useCallback((fn: (cur: Section) => Section) => (sectionRef.current ? persist(fn(sectionRef.current)) : Promise.resolve(false)), [persist]);
+  const reply = (body: string, kind: ChatMessage["kind"]) => change((cur) => ({ ...cur, messages: [...cur.messages, msg("assistant", body, { kind })] }));
+  /** Adds a version to the newest copy and opens it (or the draft, when unsaved edits stay behind). */
+  const addVersion = useCallback(
+    (v: SectionVersion, opts: { keepDraft: boolean; more?: (cur: Section) => Partial<Section> }) => {
+      const kept = workingScene.current;
+      absorbed.current = kept;
+      setEditorRev((n) => n + 1);
+      return change((cur) => ({ ...cur, versions: [...cur.versions, v], draft: opts.keepDraft && kept ? { baseVersionId: cur.draft?.baseVersionId ?? cur.versions[cur.versions.length - 1].id, scene: kept } : undefined, ...opts.more?.(cur) }));
+    },
+    [change],
+  );
 
   /** Stores the editor's draft on the newest copy of the section, so it never overwrites a newer version. */
   const onDraftChange = useCallback(
     (draft: Section["draft"]) => {
-      const cur = sectionRef.current;
-      if (cur) persist({ ...cur, draft });
+      if (draft && draft.scene === absorbed.current) return;
+      change((cur) => ({ ...cur, draft }));
     },
-    [persist],
+    [change],
   );
   const askInChat = useCallback(() => inputRef.current?.focus(), []);
 
-  const onWorkingSceneChange = useCallback((s: Scene | undefined) => {
+  const onWorkingSceneChange = useCallback((s: Scene | undefined, unsaved: boolean) => {
     workingScene.current = s;
+    unsavedEdits.current = unsaved;
     // Drop the target if the selected element no longer exists.
     setSelected((cur) => (cur && (!s || !findNode(s, cur.id)) ? null : cur));
   }, []);
@@ -409,6 +452,7 @@ export function Workspace({ sectionId }: { sectionId: string }) {
     setSelected(id && node ? { id, name: node.name || id } : null);
   }, []);
 
+  if (loadError) return <LoadFailed error={loadError} />;
   if (section === undefined) return <Shell>Loading…</Shell>;
   if (!section || !project)
     return (
@@ -456,40 +500,47 @@ export function Workspace({ sectionId }: { sectionId: string }) {
     arrived.sort((a, b) => order.indexOf(a.direction) - order.indexOf(b.direction));
     if (!arrived.length) throw new Error(errors[0] || "No designs could be generated. Try again.");
     const note = `Here ${arrived.length === 1 ? "is 1 option" : `are ${arrived.length} options`} on the right. Pick one to open it in the editor.${errors.length ? ` (${errors.length} couldn't be generated.)` : ""}`;
-    await persist({ ...next, spec, variants: arrived, messages: [...next.messages, msg("assistant", note, { kind: "variants" })] });
+    await change((cur) => ({ ...cur, spec, variants: arrived, messages: [...cur.messages, msg("assistant", note, { kind: "variants" })] }));
     setView("options");
   };
 
   const send = async (opts: { action?: "auto" | "regenerate"; overrideText?: string; retry?: boolean } = {}) => {
-    if (opts.retry) {
-      // Try again: drop the error and send the same request again, without retyping anything.
-      const how = retryPlan(section, hasDesign);
-      if (!how || busy || overAllowance) return;
-      const next = { ...section, messages: section.messages.slice(0, -1) };
-      await persist(next);
-      return how === "regenerate" ? request(next, { action: "regenerate", body: "" }) : request(next, { action: "auto", body: how.body });
-    }
+    if (inFlight.current || busy || overAllowance) return;
+    const cur = sectionRef.current ?? section;
+    const how = opts.retry ? retryPlan(cur, hasDesign) : null;
+    if (opts.retry && !how) return;
     const body = (opts.overrideText ?? text).trim();
-    if (busy || overAllowance || (!body && !images.length && !brand.length && opts.action !== "regenerate")) return;
-    let next = section;
-    if (opts.action !== "regenerate" || body) {
-      const user = msg("user", body || (brand.length ? "Add the brand elements below." : "(reference images)"), {
-        images: images.length ? images : undefined,
-        links: extractLinks(body),
-        focusNodeId: focus,
-        brand: brand.length ? brand : undefined,
-      });
-      if (brand.length) rememberBrand(project.id, brand);
-      next = { ...section, messages: [...section.messages, user] };
+    if (!opts.retry && !body && !images.length && !brand.length && opts.action !== "regenerate") return;
+    inFlight.current = true;
+    try {
+      if (how) {
+        // Try again: drop the error and send the same request again, without retyping anything.
+        const next = { ...cur, messages: cur.messages.slice(0, -1) };
+        await persist(next);
+        return await (how === "regenerate" ? request(next, { action: "regenerate", body: "" }) : request(next, { action: "auto", body: how.body }));
+      }
+      let next = cur;
+      if (opts.action !== "regenerate" || body) {
+        const user = msg("user", body || (brand.length ? "Add the brand elements below." : "(reference images)"), {
+          images: images.length ? images : undefined,
+          links: extractLinks(body),
+          focusNodeId: focus,
+          brand: brand.length ? brand : undefined,
+        });
+        if (brand.length) rememberBrand(project.id, brand);
+        next = { ...cur, messages: [...cur.messages, user] };
+      }
+      if (!hasDesign) next = { ...next, spec: { ...next.spec, intensity } };
+      setEnhance(null);
+      setText("");
+      setImages([]);
+      setBrand([]);
+      setPickerOpen(false);
+      if (next !== cur) await persist(next);
+      return await request(next, { action: opts.action === "regenerate" ? "regenerate" : "auto", body });
+    } finally {
+      inFlight.current = false;
     }
-    if (!hasDesign) next = { ...next, spec: { ...next.spec, intensity } };
-    if (next !== section) await persist(next);
-    setEnhance(null);
-    setText("");
-    setImages([]);
-    setBrand([]);
-    setPickerOpen(false);
-    return request(next, { action: opts.action === "regenerate" ? "regenerate" : "auto", body });
   };
 
   /** Sends one chat request for a section whose messages already hold the person's message. */
@@ -510,7 +561,7 @@ export function Workspace({ sectionId }: { sectionId: string }) {
           project,
           section: next,
           action: "auto",
-          scene: refining ? workingScene.current : undefined,
+          scene: refining ? baseScene : undefined,
           focusNodeId: refining ? focus : undefined,
           premium,
         },
@@ -519,113 +570,142 @@ export function Workspace({ sectionId }: { sectionId: string }) {
 
       if (data.type === "brief") {
         // Show the brief reply, then ask for the 3 designs in a second request.
-        const title = next.title.startsWith("Section ") || next.title === "Quick section" || next.title === "Untitled section" ? data.title || next.title : next.title;
-        next = { ...next, title, brief: data.brief, spec: data.spec, messages: [...next.messages, msg("assistant", data.message, { kind: "text" })] };
-        await persist(next);
+        const briefed = (cur: Section): Section => {
+          const title = cur.title.startsWith("Section ") || cur.title === "Quick section" || cur.title === "Untitled section" ? data.title || cur.title : cur.title;
+          return { ...cur, title, brief: data.brief, spec: data.spec, messages: [...cur.messages, msg("assistant", data.message, { kind: "text" })] };
+        };
+        const withBrief = briefed(sectionRef.current ?? next);
+        await persist(withBrief);
         setBusy("designing");
-        await showDesigns(next);
+        await showDesigns(withBrief);
       } else if (data.type === "questions") {
         const q = data.questions.length ? `\n${data.questions.map((x) => `• ${x}`).join("\n")}` : "";
-        await persist({ ...next, messages: [...next.messages, msg("assistant", data.message + q, { kind: "questions" })] });
+        await reply(data.message + q, "questions");
       } else if (data.type === "refined") {
-        await saveRefinement(next, data, { body, baseVersion, baseScene });
+        await saveRefinement(data, { body, baseVersion, baseScene });
       }
     } catch (e) {
-      await persist({ ...next, messages: [...next.messages, msg("assistant", e instanceof Error ? e.message : String(e), { kind: "error" })] });
+      await reply(errorText(e), "error");
     } finally {
       setBusy(false);
     }
   };
 
   /**
-   * Saves a chat change as a new version with how it was read and checked. If a teammate
-   * saved a newer version meanwhile, the change is re-applied on top of theirs when the two
+   * Saves a chat change as a new version with how it was read and checked. If a newer version was
+   * saved meanwhile, or the person kept editing, the change is re-applied on top when the two
    * touched different elements; otherwise nothing is overwritten and the person is told.
    */
-  const saveRefinement = async (next: Section, data: Extract<ChatResponse, { type: "refined" }>, ctx: { body: string; baseVersion: number; baseScene?: Scene }) => {
-    const latest = (await store.getSection(next.id).catch(() => null)) ?? next;
-    const theirsAhead = latest.versions.length > ctx.baseVersion;
+  const saveRefinement = async (data: Extract<ChatResponse, { type: "refined" }>, ctx: { body: string; baseVersion: number; baseScene?: Scene }) => {
+    const remote = await store.getSection(sectionId).catch(() => null);
+    const cur = sectionRef.current ?? section;
+    const newer = remote?.versions.filter((v) => !cur.versions.some((x) => x.id === v.id)) ?? [];
+    if (newer.length) {
+      const known = new Set(cur.messages.map((m) => m.id));
+      await persist({ ...cur, versions: [...cur.versions, ...newer], messages: [...cur.messages, ...remote!.messages.filter((m) => !known.has(m.id))] });
+    }
+    const versions = (sectionRef.current ?? cur).versions;
+    const ahead = versions.length > ctx.baseVersion;
+    /** Edits made in the editor while waiting, not saved as a version. */
+    const edits = unsavedEdits.current && workingScene.current !== ctx.baseScene ? workingScene.current : undefined;
+    const onto = ahead ? versions[versions.length - 1].scene : edits;
     let scene = data.scene;
     let code: { html: string; css: string; js: string } = data;
     let issues = data.issues;
-    let base = next;
-    if (theirsAhead) {
-      const latestScene = latest.versions[latest.versions.length - 1]?.scene;
-      const rebased = ctx.baseScene && latestScene ? rebasePatch(ctx.baseScene, latestScene, data.patch) : ({ ok: false, conflicts: ["the whole section"] } as const);
-      // Keep any messages either side added.
-      const known = new Set(latest.messages.map((m) => m.id));
-      base = { ...latest, messages: [...latest.messages, ...next.messages.filter((m) => !known.has(m.id))] };
-      if (!rebased.ok) {
-        const note = `Someone saved v${latest.versions.length} while I was working, and it changed ${rebased.conflicts.slice(0, 3).join(", ")} too. I didn't apply my change so their work isn't lost. Ask again to apply it to the new version.`;
-        await persist({ ...base, messages: [...base.messages, msg("assistant", note, { kind: "error" })] });
+    let where = "";
+    // Edits left out of this version stay in the editor as a draft.
+    let keepDraft = ahead && !!edits;
+    if (ahead || edits) {
+      const rebased = ctx.baseScene && onto ? rebasePatch(ctx.baseScene, onto, data.patch) : ({ ok: false, conflicts: ["the whole section"] } as const);
+      if (rebased.ok) {
+        scene = rebased.scene;
+        code = compileScene(scene, { rootClass: sectionId });
+        issues = checkSection(code, sectionId, section.spec);
+        where = ahead ? ", on top of the newer version" : ", together with the edits you made meanwhile";
+      } else if (ahead) {
+        await reply(
+          `v${versions.length} was saved while I was working, and it changed ${rebased.conflicts.slice(0, 3).join(", ")} too. I didn't apply my change so that work isn't lost. Ask again to apply it to the new version.`,
+          "error",
+        );
         return;
+      } else {
+        // Both changed the same element: save this change on its own, and keep the person's edits as a draft.
+        keepDraft = true;
       }
-      scene = rebased.scene;
-      code = compileScene(scene, { rootClass: next.id });
-      issues = checkSection(code, next.id, next.spec);
     }
+    if (keepDraft) where += ". Your own unsaved edits aren't in it: they're still in the editor as a draft";
     const meta: EditMeta = {
       originalInstruction: ctx.body,
       edit: data.edit,
       diff: data.diff,
       validation: data.validation,
       baseVersion: ctx.baseVersion,
-      ...(theirsAhead ? { rebased: true } : {}),
+      ...(ahead ? { rebased: true } : {}),
       author: session?.user.email ?? undefined,
       model: data.model,
       usage: data.usage,
     };
     const v = { ...makeVersion(code, (focus ? `${focusName}: ` : "") + (ctx.body || "Chat change"), issues, scene), meta };
     const warnings = data.validation.filter((c) => !c.ok && c.detail && c.name === "brand").map((c) => c.detail);
-    const lines = [
-      data.message,
-      warnings.length ? `Heads up: ${warnings.join("; ")}.` : "",
-      `Saved as v${base.versions.length + 1}${theirsAhead ? ", on top of a teammate's newer version" : ""}.`,
-    ].filter(Boolean);
-    await persist({ ...base, versions: [...base.versions, v], draft: undefined, messages: [...base.messages, msg("assistant", lines.join("\n"), { kind: "refined" })] });
+    const lines = [data.message, warnings.length ? `Heads up: ${warnings.join("; ")}.` : "", `Saved as v${versions.length + 1}${where}.`].filter(Boolean);
+    await addVersion(v, { keepDraft, more: (c) => ({ messages: [...c.messages, msg("assistant", lines.join("\n"), { kind: "refined" })] }) });
   };
 
   /** Enhance Prompt: asks for a refined brief of what's in the composer. */
   const runEnhance = async (avoid?: string[]) => {
     const prompt = (avoid ? enhance?.original : text)?.trim();
-    if (!prompt || enhancing || busy) return;
+    if (!prompt || enhancing || busy || inFlight.current) return;
+    inFlight.current = true;
     setEnhancing(true);
     try {
       const data = await callEnhance({ project, prompt, intensity, imageCount: images.length, linkCount: extractLinks(prompt).length, avoid });
-      setEnhance({ original: prompt, result: data.result, quality: data.quality, intent: data.intent });
+      const edited = !!avoid && editedBrief.current;
+      if (!avoid) editedBrief.current = false;
+      setEnhance((cur) => {
+        const fresh = { original: prompt, result: data.result, quality: data.quality, intent: data.intent };
+        if (!avoid || !cur) return fresh;
+        // New suggestions: keep the brief as the person has it, and the ideas they turned on.
+        const on = cur.result.suggestions.filter((s) => s.status === "accepted");
+        const suggestions = [...on, ...data.result.suggestions.filter((s) => !on.some((o) => o.id === s.id || o.description === s.description))];
+        return { ...fresh, ...(edited ? { quality: cur.quality, intent: cur.intent } : {}), result: { ...data.result, suggestions, ...(edited ? { refinedBrief: cur.result.refinedBrief } : {}) } };
+      });
     } catch (e) {
-      await persist({ ...section, messages: [...section.messages, msg("assistant", e instanceof Error ? e.message : String(e), { kind: "error" })] });
+      await reply(errorText(e), "error");
     } finally {
+      inFlight.current = false;
       setEnhancing(false);
     }
   };
 
   /** Generates the 3 designs straight from the accepted brief (no separate brief step). */
   const acceptEnhanced = async (result: EnhanceResult) => {
-    if (busy) return;
+    if (busy || inFlight.current) return;
+    inFlight.current = true;
+    const base = sectionRef.current ?? section;
     const original = enhance?.original ?? text;
     const user = msg("user", original, { images: images.length ? images : undefined, links: extractLinks(original) });
-    const title = section.title.startsWith("Section ") || section.title === "Quick section" || section.title === "Untitled section" ? result.refinedBrief.title : section.title;
+    const title = base.title.startsWith("Section ") || base.title === "Quick section" || base.title === "Untitled section" ? result.refinedBrief.title : base.title;
     const accepted = result.suggestions.filter((s) => s.status === "accepted").length;
-    const reply = `Using your enhanced brief${accepted ? ` with ${accepted} of my idea${accepted > 1 ? "s" : ""}` : ""}: ${result.refinedBrief.summary}`;
+    const using = `Using your enhanced brief${accepted ? ` with ${accepted} of my idea${accepted > 1 ? "s" : ""}` : ""}: ${result.refinedBrief.summary}`;
     const next: Section = {
-      ...section,
+      ...base,
       title,
       brief: briefFromEnhanced(result),
       enhancement: { originalPrompt: original, result, intensity, acceptedAt: Date.now() },
-      spec: { ...section.spec, intensity },
-      messages: [...section.messages, user, msg("assistant", reply, { kind: "text" })],
+      spec: { ...base.spec, intensity },
+      messages: [...base.messages, user, msg("assistant", using, { kind: "text" })],
     };
-    await persist(next);
     setEnhance(null);
     setText("");
     setImages([]);
     setBusy("designing");
     try {
+      await persist(next);
       await showDesigns(next);
     } catch (e) {
-      await persist({ ...next, messages: [...next.messages, msg("assistant", e instanceof Error ? e.message : String(e), { kind: "error" })] });
+      await reply(errorText(e), "error");
     } finally {
+      inFlight.current = false;
       setBusy(false);
     }
   };
@@ -633,16 +713,32 @@ export function Workspace({ sectionId }: { sectionId: string }) {
   const choose = async (v: Variant) => {
     const code = compileScene(v.scene, { rootClass: section.id });
     const version = makeVersion(code, `Picked "${v.name}" (${v.direction})`, v.issues, v.scene);
-    await persist({
-      ...section,
-      versions: [...section.versions, version],
-      draft: undefined,
-      messages: [
-        ...section.messages,
-        msg("assistant", `Opened “${v.name}” in the editor. Tell me what to change, or click any element in the preview to edit it directly. If an element is selected, my changes apply to just that element.`, { kind: "text" }),
-      ],
-    });
     setView("editor");
+    await addVersion(version, {
+      keepDraft: false,
+      more: (cur) => ({
+        messages: [
+          ...cur.messages,
+          msg("assistant", `Opened “${v.name}” in the editor. Tell me what to change, or click any element in the preview to edit it directly. If an element is selected, my changes apply to just that element.`, { kind: "text" }),
+        ],
+      }),
+    });
+  };
+
+  /** Sends what's on screen: unsaved edits become a version first, so an older design is never reviewed instead. */
+  const sendForReview = async (note: string) => {
+    try {
+      let cur = sectionRef.current ?? section;
+      const edits = view === "editor" && unsavedEdits.current ? workingScene.current : cur.draft && cur.versions.some((v) => v.id === cur.draft!.baseVersionId) ? cur.draft.scene : undefined;
+      if (edits) {
+        const compiled = compileScene(edits, { rootClass: cur.id });
+        await addVersion(makeVersion(compiled, "Manual edits", checkSection(compiled, cur.id, cur.spec), edits), { keepDraft: false });
+        cur = sectionRef.current ?? cur;
+      }
+      if (await persist(submitForReview(cur, project, role.email || "admin", note))) router.push(`/review/${cur.id}`);
+    } catch (e) {
+      alert(errorText(e));
+    }
   };
 
   const addFiles = async (files: FileList | File[]) => {
@@ -680,14 +776,8 @@ export function Workspace({ sectionId }: { sectionId: string }) {
             Edit on PDF to HTML
           </Link>
         )}
-        {hasDesign && <ReviewAction section={section} onSend={async (note) => {
-          try {
-            await persist(submitForReview(section, project, role.email || "admin", note));
-            router.push(`/review/${section.id}`);
-          } catch (e) {
-            alert(e instanceof Error ? e.message : String(e));
-          }
-        }} />}
+        {project.access !== "view" && <SaveNote status={saveStatus} />}
+        {hasDesign && project.access !== "view" && <ReviewAction section={section} onSend={sendForReview} />}
         {project.kind === "project" ? (
           <Link href={`/p/${project.id}/settings`} className="rounded-full px-3 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-100 hover:text-indigo-600">
             Design system
@@ -700,6 +790,7 @@ export function Workspace({ sectionId }: { sectionId: string }) {
         </>
       }
     >
+      <SaveFailed status={saveStatus} onRetry={saver.flush} className="mx-3 mt-3 sm:mx-4" />
       {project.access === "view" && (
         <p className="mb-3 rounded-md bg-amber-50 px-4 py-2 text-sm text-amber-900">View only: this project was shared with you as a viewer, so changes here aren&apos;t saved. Ask its owner for edit access.</p>
       )}
@@ -713,7 +804,7 @@ export function Workspace({ sectionId }: { sectionId: string }) {
       )}
       <div className="f-dots grid min-h-[calc(100vh-4rem)] gap-4 p-3 sm:p-4 lg:grid-cols-[360px_1fr]">
         {/* Chat */}
-        <aside className="f-panel flex max-h-[80vh] flex-col overflow-hidden lg:sticky lg:top-20 lg:h-[calc(100vh-6rem)] lg:max-h-none" aria-label="Chat">
+        <aside className="f-panel flex max-h-[80vh] flex-col overflow-hidden lg:sticky lg:top-[calc(var(--f-header,4rem)+1rem)] lg:h-[calc(100vh-var(--f-header,4rem)-2rem)] lg:max-h-none" aria-label="Chat">
           <div className="flex items-center gap-2.5 border-b border-slate-200 px-4 py-3">
             <Cube size={20} tone={3} />
             <h2 className="font-display text-[15px] font-bold text-slate-900">Imagio</h2>
@@ -767,7 +858,10 @@ export function Workspace({ sectionId }: { sectionId: string }) {
             {focus && (
               <div className="mb-2 flex items-center justify-between rounded-lg bg-indigo-50 px-2.5 py-1.5 text-xs font-medium text-indigo-800">
                 <span>Targeting: {focusName}</span>
-                <button type="button" className="underline" onClick={() => setSelected(null)}>
+                <button type="button" className="underline" onClick={() => {
+                  setSelected(null);
+                  setClearSelection((n) => n + 1);
+                }}>
                   Whole section
                 </button>
               </div>
@@ -882,6 +976,7 @@ export function Workspace({ sectionId }: { sectionId: string }) {
                 }
               }}
               rows={3}
+              maxLength={MAX_MESSAGE_CHARS}
               aria-label="Message"
               placeholder={placeholder}
               className="w-full resize-none rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
@@ -961,7 +1056,10 @@ export function Workspace({ sectionId }: { sectionId: string }) {
                 <EnhanceCard
                   state={enhance}
                   busy={enhancing}
-                  onChange={(result) => setEnhance({ ...enhance, result })}
+                  onChange={(result) => {
+                    if (result.refinedBrief !== enhance.result.refinedBrief) editedBrief.current = true;
+                    setEnhance({ ...enhance, result });
+                  }}
                   onAccept={() => acceptEnhanced(enhance.result)}
                   onRegenerate={() => runEnhance(enhance.result.suggestions.map((s) => s.description))}
                   onRevert={() => {
@@ -999,10 +1097,11 @@ export function Workspace({ sectionId }: { sectionId: string }) {
             </div>
           ) : (
             <SectionEditor
-              key={`${section.id}-${section.versions.length}`}
+              key={`${section.id}-${editorRev}`}
               section={section as SavedSection}
               designSystem={project.designSystem}
-              onChange={(s) => persist({ ...section, ...s })}
+              onCommit={addVersion}
+              clearSelection={clearSelection}
               onBackToVariants={section.variants.length ? () => setView("options") : undefined}
               hideRefinePanel
               onWorkingSceneChange={onWorkingSceneChange}
@@ -1022,8 +1121,9 @@ function ReviewAction({ section, onSend }: { section: Section; onSend: (note: st
   const r = section.review;
   const badge = reviewBadge(section);
   const latest = section.versions[section.versions.length - 1];
-  const fresh = !r || r.versionId !== latest?.id || r.status === "changes_requested";
-  const label = !r ? "Send for review" : r.status === "changes_requested" ? "Send again for review" : r.versionId !== latest?.id ? (r.templateId ? "Send update for review" : "Send newest version for review") : "Open review";
+  const edited = !!section.draft && section.versions.some((v) => v.id === section.draft!.baseVersionId);
+  const fresh = !r || r.versionId !== latest?.id || r.status === "changes_requested" || edited;
+  const label = !r ? "Send for review" : r.status === "changes_requested" ? "Send again for review" : r.versionId !== latest?.id || edited ? (r.templateId ? "Send update for review" : "Send newest version for review") : "Open review";
   return (
     <span className="flex items-center gap-2">
       {badge && <Badge {...badge} />}

@@ -1,3 +1,4 @@
+import { sealCss } from "../scene/compile";
 import type { DesignSystem, SectionCode } from "../types";
 import { safeHref, type PdfBlock, type PdfDoc } from "./types";
 import { cleanTemplateCss, resolveFonts, resolvePalette, scopeCss, type PdfStyle, type PdfTemplate } from "./templates";
@@ -7,18 +8,20 @@ const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replac
 /** Escapes text and turns **bold**, *italic*, [text](url) and bare web addresses into HTML. */
 export function inline(text: string): string {
   const links: string[] = [];
-  let s = text.replace(/\[([^\]]{1,300})\]\(([^)\s]{1,600})\)/g, (all, label: string, href: string) => {
+  let s = text.replace(/\[([^\]]{1,300})\]\(((?:[^()\s]|\([^()\s]*\)){1,600})\)/g, (all, label: string, href: string) => {
     const safe = safeHref(href);
     if (!safe) return label;
     links.push(`<a href="${esc(safe)}"${/^https?:/i.test(safe) ? ' target="_blank" rel="noopener"' : ""}>${esc(label)}</a>`);
     return `\u0000${links.length - 1}\u0000`;
   });
   s = esc(s)
-    .replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>")
-    .replace(/(^|[^*\w])\*([^*\n]+)\*(?!\w)/g, "$1<em>$2</em>")
-    .replace(/(^|[\s(])((?:https?:\/\/|www\.)[^\s<)]+[^\s<).,;:!?])/g, (all, pre: string, url: string) => {
+    // The stars must hug the words: "5 * 3 * 2" is a sum, not italics.
+    .replace(/\*\*(?!\s)([^*\n]+)(?<!\s)\*\*/g, "<strong>$1</strong>")
+    .replace(/(^|[^*\w])\*(?!\s)([^*\n]+)(?<!\s)\*(?![\w*])/g, "$1<em>$2</em>")
+    .replace(/(^|[\s(])((?:https?:\/\/|www\.)(?:[^\s<()]|\([^\s<()]*\))+)/g, (all, pre: string, found: string) => {
+      const url = found.replace(/&(?:quot|gt|lt);.*$/, "").replace(/[.,;:!?*'\u0000]+$/, "");
       const href = safeHref(url.replace(/&amp;/g, "&"));
-      return href ? `${pre}<a href="${esc(href)}" target="_blank" rel="noopener">${url}</a>` : all;
+      return href ? `${pre}<a href="${esc(href)}" target="_blank" rel="noopener">${url}</a>${found.slice(url.length)}` : all;
     })
     .replace(/\n/g, "<br>");
   return s.replace(/\u0000(\d+)\u0000/g, (_, n: string) => links[Number(n)]);
@@ -191,5 +194,5 @@ export function renderPdfDoc(doc: PdfDoc, template: PdfTemplate, ds: DesignSyste
   const f = resolveFonts(ds);
   const vars = `.pd { --pd-accent: ${p.accent}; --pd-ink: ${p.ink}; --pd-muted: ${p.muted}; --pd-surface: ${p.surface}; --pd-line: ${p.line}; --pd-hero-bg: ${p.heroBg}; --pd-hero-ink: ${p.heroInk}; --pd-font-head: ${f.head}; --pd-font-body: ${f.body}; }`;
   const css = scopeCss(`${vars}\n${baseCss(template.style)}\n${cleanTemplateCss(template.css)}`, root);
-  return { html: renderHtml(doc, template.style, root), css, js: "" };
+  return { html: renderHtml(doc, template.style, root), css: sealCss(css), js: "" };
 }

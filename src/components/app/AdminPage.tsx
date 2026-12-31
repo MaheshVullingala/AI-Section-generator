@@ -1,4 +1,5 @@
 "use client";
+import { IDLE_MINUTES } from "@/lib/idle";
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { authHeaders, sg, supabase } from "@/lib/supabase";
 import { Button, Card, Input, Select, cx } from "../ui";
@@ -12,7 +13,7 @@ type Data = {
   allowed: { pattern: string; created_at: string }[];
   roles: { email: string; role: string; can_approve?: boolean }[];
   codes: { email: string; expires_at: string; attempts: number }[];
-  settings: { allowed_domains: string[]; code_valid_days: number } | null;
+  settings: { allowed_domains: string[]; code_valid_days: number; idle_minutes?: number } | null;
   workspaces: { id: string; name: string }[];
   members: { workspace_id: string; email: string }[];
 };
@@ -458,6 +459,9 @@ function Workspaces({ data, busy, act }: { data: Data; busy: boolean; act: (b: o
 function Settings({ settings, onSaved }: { settings: Data["settings"]; onSaved: () => void }) {
   const [domains, setDomains] = useState((settings?.allowed_domains ?? ["cadence.com"]).join(", "));
   const [days, setDays] = useState(String(settings?.code_valid_days ?? 7));
+  const [idle, setIdle] = useState(String(settings?.idle_minutes ?? IDLE_MINUTES));
+  // Not in the database until migration 20261230000000 has run.
+  const hasIdle = settings?.idle_minutes != null;
   const [msg, setMsg] = useState("");
   const save = async (e: FormEvent) => {
     e.preventDefault();
@@ -468,8 +472,10 @@ function Settings({ settings, onSaved }: { settings: Data["settings"]; onSaved: 
     const n = Math.round(Number(days));
     if (!list.length) return setMsg("Add at least one domain.");
     if (!(n >= 1 && n <= 30)) return setMsg("Codes can last 1 to 30 days.");
+    const minutes = Math.round(Number(idle));
+    if (!(minutes >= 5 && minutes <= 480)) return setMsg("Signing out can happen after 5 to 480 minutes.");
     if (!supabase) return;
-    const { error } = await sg().from("app_settings").update({ allowed_domains: list, code_valid_days: n, updated_at: new Date().toISOString() }).eq("id", true);
+    const { error } = await sg().from("app_settings").update({ allowed_domains: list, code_valid_days: n, ...(hasIdle ? { idle_minutes: minutes } : {}), updated_at: new Date().toISOString() }).eq("id", true);
     setMsg(error ? error.message : "Saved.");
     if (!error) onSaved();
   };
@@ -485,6 +491,13 @@ function Settings({ settings, onSaved }: { settings: Data["settings"]; onSaved: 
           <span className="text-sm font-medium text-slate-800">Setup codes last (days)</span>
           <Input type="number" min={1} max={30} className="w-28" value={days} onChange={(e) => setDays(e.target.value)} />
         </label>
+        {hasIdle && (
+          <label className="block space-y-1.5">
+            <span className="text-sm font-medium text-slate-800">Sign people out after (minutes without activity)</span>
+            <Input type="number" min={5} max={480} className="w-28" value={idle} onChange={(e) => setIdle(e.target.value)} />
+            <span className="block text-xs text-slate-500">Changes are saved first. People get a one-minute warning and can stay signed in. A new time applies the next time each person opens or reloads Imagio.</span>
+          </label>
+        )}
         <div className="flex items-center gap-3">
           <Button>Save settings</Button>
           {msg && <span className={cx("text-sm", msg === "Saved." ? "text-emerald-700" : "text-red-700")}>{msg}</span>}

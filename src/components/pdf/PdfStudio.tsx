@@ -1,4 +1,5 @@
 "use client";
+import { useUnsaved, whileBusy } from "@/lib/unsaved";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -46,7 +47,7 @@ const slugify = (s: string) => s.toLowerCase().replace(/\.pdf$/i, "").replace(/[
 const money = (n: number) => (n < 0.01 ? "under $0.01" : `$${n.toFixed(2)}`);
 
 async function postJson<T>(url: string, body: unknown): Promise<T> {
-  const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json", ...(await authHeaders()) }, body: JSON.stringify(body) });
+  const res = await whileBusy(fetch(url, { method: "POST", headers: { "Content-Type": "application/json", ...(await authHeaders()) }, body: JSON.stringify(body) }));
   const data = await res.json().catch(() => ({ error: `The server answered ${res.status}.` }));
   publishAllowance(data.allowance);
   if (!res.ok) throw new Error(data.error ?? `The server answered ${res.status}.`);
@@ -95,6 +96,8 @@ export function PdfStudio() {
   const [copied, setCopied] = useState(false);
   const [busy, setBusy] = useState<null | "save" | "zip" | "template">(null);
   const pdfs = useRef(new Map<string, PDFDocumentProxy>());
+  /** Pages already read (and paid for), so a retry picks up where it stopped. */
+  const readSoFar = useRef(new Map<string, { parts: DocPart[]; next: number; cost: number }>());
   const stop = useRef(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -134,9 +137,20 @@ export function PdfStudio() {
   const ds = useMemo(() => project?.designSystem ?? emptyDesignSystem("Default"), [project]);
   const templates = useMemo(() => [...BUILTIN_TEMPLATES, ...(project?.pdfTemplates ?? [])], [project]);
   const active = items.find((i) => i.id === activeId) ?? null;
+  /** The page is saved in another project than the one chosen: saving makes a copy. */
+  const elsewhere = !!active?.section && !!projectId && active.section.projectId !== projectId;
   const code = useMemo(() => (active?.doc && active.template ? renderPdfDoc(active.doc, active.template, ds, active.root) : null), [active, ds]);
-  const queuedPages = items.filter((i) => i.status === "queued").reduce((n, i) => n + Math.min(i.pages, MAX_PAGES), 0);
-  const estimate = queuedPages * COST_PER_PAGE * (premium ? 2 : 1) + (templateId === "new" && queuedPages ? TEMPLATE_COST * (premium ? 2 : 1) : 0);
+  const queuedPages = items.filter((i) => i.status === "queued" && !i.doc).reduce((n, i) => n + Math.min(i.pages, MAX_PAGES), 0);
+  const queued = items.filter((i) => i.status === "queued" && i.pages > 0).length;
+  const estimate = queuedPages * COST_PER_PAGE * (premium ? 2 : 1) + (templateId === "new" && queued ? TEMPLATE_COST * (premium ? 2 : 1) : 0);
+
+  const unsaved = items.some((i) => i.dirty) || running;
+  useEffect(() => {
+    if (!unsaved) return;
+    const onLeave = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener("beforeunload", onLeave);
+    return () => window.removeEventListener("beforeunload", onLeave);
+  }, [unsaved]);
 
   const patch = (id: string, p: Partial<Item>) => setItems((xs) => xs.map((x) => (x.id === id ? { ...x, ...p } : x)));
 
@@ -170,7 +184,9 @@ export function PdfStudio() {
   /** Saves a conversion as a page section in the project (a new version when it was saved before). */
   async function saveItem(it: Item, target: Project): Promise<Section> {
     if (!it.doc || !it.template) throw new Error("Convert the PDF first.");
-    const base: Section = it.section && it.section.projectId === target.id ? { ...it.section } : { ...newSection(target, it.doc.title || it.name), id: it.root, kind: "page" };
+    // Saving into another project makes a copy there under its own id. The page in the first project stays as it is.
+    const base: Section =
+      it.section && it.section.projectId === target.id ? { ...it.section } : { ...newSection(target, it.doc.title || it.name), ...(it.section ? {} : { id: it.root }), kind: "page" };
     const compiled = renderPdfDoc(it.doc, it.template, target.designSystem, base.id);
     const next: Section = {
       ...base,
@@ -178,10 +194,8 @@ export function PdfStudio() {
       kind: "page",
       pdf: { doc: it.doc, template: it.template },
       versions: [...base.versions, { id: uid("v"), ...compiled, instruction: base.versions.length ? "Updated on PDF to HTML" : `Converted from ${it.name}`, createdAt: Date.now() }],
-      updatedAt: Date.now(),
     };
-    await store.saveSection(next);
-    return next;
+    return store.saveSection(next);
   }
 
   async function designTemplate(it: Item, doc: PdfDoc, target: Project): Promise<PdfTemplate> {
@@ -198,12 +212,17 @@ export function PdfStudio() {
     });
     const t: PdfTemplate = { ...data.template, id: uid("pdft"), kind: "custom", createdBy: email || undefined, createdAt: Date.now() };
     // Save it on the project so the next PDFs (and other people) can pick it.
-    const fresh = (await store.getProject(target.id)) ?? target;
-    const saved: Project = { ...fresh, pdfTemplates: [...(fresh.pdfTemplates ?? []), t] };
-    await store.saveProject(saved);
-    setProjects((ps) => ps.map((p) => (p.id === saved.id ? saved : p)));
     setTemplateId(t.id);
     patch(it.id, { cost: it.cost + (data.cost ?? 0) });
+    try {
+      const fresh = (await store.getProject(target.id)) ?? target;
+      const stored = await store.saveProject({ ...fresh, pdfTemplates: [...(fresh.pdfTemplates ?? []), t] });
+      setProjects((ps) => ps.map((p) => (p.id === stored.id ? stored : p)));
+    } catch (e) {
+      // The page can still use the new template; only reusing it on other PDFs needs it saved.
+      setError(`The new template couldn't be saved to the project: ${(e as Error).message} This page keeps it, and you can save it again from the Look tab.`);
+      setTemplateId(BUILTIN_TEMPLATES[0].id);
+    }
     return t;
   }
 
@@ -211,45 +230,61 @@ export function PdfStudio() {
     const pdf = pdfs.current.get(it.id);
     if (!pdf) throw new Error("This PDF isn't open any more. Add it again.");
     const total = Math.min(pdf.numPages, MAX_PAGES);
-    const parts: DocPart[] = [];
-    let cost = 0;
-    for (let start = 1; start <= total; start += PAGES_PER_REQUEST) {
-      if (stop.current) throw new Error("Stopped.");
-      const end = Math.min(total, start + PAGES_PER_REQUEST - 1);
-      patch(it.id, { progress: `Reading pages ${start}–${end} of ${total}…` });
-      const pages = [];
-      for (let n = start; n <= end; n++) pages.push(await readPage(pdf, n));
-      const lastPart = parts[parts.length - 1];
-      const data = await postJson<{ part: DocPart; cost: number }>("/api/pdf-extract", {
-        pages,
-        total,
-        name: it.name,
-        prev: blockHint(lastPart?.blocks[lastPart.blocks.length - 1]),
-        note,
-        premium,
-        projectId: target.id,
-      });
-      parts.push(data.part);
-      cost += data.cost ?? 0;
-      patch(it.id, { cost });
-    }
-    const doc = mergeParts(parts, { name: it.name, pages: pdf.numPages });
-    // Cut the figures out of the pages and store them.
-    const figures = doc.blocks.filter((b): b is Extract<PdfBlock, { type: "figure" }> => b.type === "figure");
-    for (let k = 0; k < figures.length; k++) {
-      patch(it.id, { progress: `Cutting out figures (${k + 1} of ${figures.length})…` });
-      try {
-        figures[k].src = await uploadImage(await cropFigure(pdf, figures[k].page, figures[k].box));
-      } catch (e) {
-        console.warn("[pdf] figure crop failed", e);
+    let doc = it.doc;
+    let cost = it.cost;
+    if (!doc) {
+      const done = readSoFar.current.get(it.id) ?? { parts: [], next: 1, cost: 0 };
+      readSoFar.current.set(it.id, done);
+      const { parts } = done;
+      cost = done.cost;
+      while (done.next <= total) {
+        if (stop.current) throw new Error("Stopped.");
+        const start = done.next;
+        const end = Math.min(total, start + PAGES_PER_REQUEST - 1);
+        patch(it.id, { progress: `Reading pages ${start}–${end} of ${total}…` });
+        const pages = [];
+        for (let n = start; n <= end; n++) pages.push(await readPage(pdf, n));
+        const lastPart = parts[parts.length - 1];
+        const data = await postJson<{ part: DocPart; cost: number }>("/api/pdf-extract", {
+          pages,
+          total,
+          name: it.name,
+          prev: blockHint(lastPart?.blocks[lastPart.blocks.length - 1]),
+          note,
+          premium,
+          projectId: target.id,
+        });
+        parts.push(data.part);
+        done.next = end + 1;
+        cost = done.cost += data.cost ?? 0;
+        patch(it.id, { cost });
       }
+      doc = mergeParts(structuredClone(parts), { name: it.name, pages: pdf.numPages });
+      // Cut the figures out of the pages and store them.
+      const figures = doc.blocks.filter((b): b is Extract<PdfBlock, { type: "figure" }> => b.type === "figure");
+      for (let k = 0; k < figures.length; k++) {
+        patch(it.id, { progress: `Cutting out figures (${k + 1} of ${figures.length})…` });
+        try {
+          figures[k].src = await uploadImage(await cropFigure(pdf, figures[k].page, figures[k].box));
+        } catch (e) {
+          console.warn("[pdf] figure crop failed", e);
+        }
+      }
+      // From here on the reading is kept, whatever happens to the template or the save.
+      patch(it.id, { doc });
+      readSoFar.current.delete(it.id);
     }
-    let template = tpl;
-    if (template === "new") template = await designTemplate({ ...it, cost }, doc, target);
+    const template = tpl === "new" ? await designTemplate({ ...it, cost }, doc, target) : tpl;
     const done: Item = { ...it, doc, template, status: "done", progress: "" };
     patch(it.id, { progress: "Saving…" });
-    const section = await saveItem(done, target);
-    setItems((xs) => xs.map((x) => (x.id === it.id ? { ...done, cost: x.cost, section, dirty: false } : x)));
+    try {
+      const section = await saveItem(done, target);
+      setItems((xs) => xs.map((x) => (x.id === it.id ? { ...done, cost: x.cost, section, root: section.id, dirty: false } : x)));
+    } catch (e) {
+      // Converted but not stored: it opens like any other, with Save changes ready to try again.
+      setItems((xs) => xs.map((x) => (x.id === it.id ? { ...done, cost: x.cost, dirty: true } : x)));
+      setError(`"${it.name}" was converted but not saved: ${(e as Error).message} Open it below and press Save changes.`);
+    }
     return template;
   }
 
@@ -301,14 +336,22 @@ export function PdfStudio() {
     updateActive({ template: { ...active.template, roles } });
   }
 
-  async function saveActive() {
+  /** One save at a time: signing out during a save waits for it instead of storing the same page twice. */
+  const saving = useRef<Promise<void> | null>(null);
+  const once = (save: () => Promise<void>) =>
+    (saving.current ??= save().finally(() => {
+      saving.current = null;
+    }));
+  async function storeActive() {
     if (!active) return;
     setBusy("save");
     setError(null);
     try {
       const target = await ensureProject();
       const section = await saveItem(active, target);
-      patch(active.id, { section, dirty: false });
+      // Edits made while it saved still need saving.
+      setItems((xs) => xs.map((x) => (x.id === active.id ? { ...x, section, root: section.id, dirty: x.doc !== active.doc || x.template !== active.template } : x)));
+      loaded.current = section.id;
       if (sectionParam && sectionParam !== section.id) router.replace(`/pdf?section=${section.id}`, { scroll: false });
     } catch (e) {
       setError((e as Error).message);
@@ -316,6 +359,20 @@ export function PdfStudio() {
       setBusy(null);
     }
   }
+
+  /** Saves every changed page where it already lives, before signing out. */
+  async function saveChanged() {
+    for (const it of items.filter((i) => i.dirty && i.doc && i.template)) {
+      try {
+        const home = projects.find((p) => p.id === it.section?.projectId);
+        const section = await saveItem(it, home ?? (await ensureProject()));
+        setItems((xs) => xs.map((x) => (x.id === it.id ? { ...x, section, root: section.id, dirty: x.doc !== it.doc || x.template !== it.template } : x)));
+      } catch (e) {
+        setError((e as Error).message);
+      }
+    }
+  }
+  useUnsaved(items.some((i) => i.dirty), () => once(saveChanged));
 
   /** Saves the active page's look (after tweaks) as a template on the project. */
   async function saveLookAsTemplate() {
@@ -329,8 +386,8 @@ export function PdfStudio() {
       const existing = (fresh.pdfTemplates ?? []).find((t) => t.name === name.trim());
       const t: PdfTemplate = { ...active.template, id: existing?.id ?? uid("pdft"), kind: "custom", name: name.trim().slice(0, 40), createdBy: email || undefined, createdAt: Date.now() };
       const saved: Project = { ...fresh, pdfTemplates: [...(fresh.pdfTemplates ?? []).filter((x) => x.id !== t.id), t] };
-      await store.saveProject(saved);
-      setProjects((ps) => ps.map((p) => (p.id === saved.id ? saved : p)));
+      const stored = await store.saveProject(saved);
+      setProjects((ps) => ps.map((p) => (p.id === stored.id ? stored : p)));
       updateActive({ template: t });
     } catch (e) {
       setError((e as Error).message);
@@ -342,8 +399,12 @@ export function PdfStudio() {
   async function deleteTemplate(id: string) {
     if (!project || !window.confirm("Delete this template? Pages already converted with it keep their look.")) return;
     const saved: Project = { ...project, pdfTemplates: (project.pdfTemplates ?? []).filter((t) => t.id !== id) };
-    await store.saveProject(saved);
-    setProjects((ps) => ps.map((p) => (p.id === saved.id ? saved : p)));
+    try {
+      const stored = await store.saveProject(saved);
+      setProjects((ps) => ps.map((p) => (p.id === stored.id ? stored : p)));
+    } catch (e) {
+      return setError((e as Error).message);
+    }
     if (templateId === id) setTemplateId(BUILTIN_TEMPLATES[0].id);
   }
 
@@ -524,7 +585,7 @@ export function PdfStudio() {
                 <Spinner /> Stop after this page range
               </Button>
             ) : (
-              <Button onClick={convertAll} disabled={!queuedPages}>
+              <Button onClick={() => whileBusy(convertAll())} disabled={!queued}>
                 Convert {items.filter((i) => i.status === "queued").length || ""} PDF{items.filter((i) => i.status === "queued").length === 1 ? "" : "s"}
               </Button>
             )}
@@ -541,8 +602,8 @@ export function PdfStudio() {
         <div className="space-y-3">
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="mr-auto font-display text-xl font-bold text-slate-900">{active.doc.title || active.name}</h2>
-            <Button onClick={saveActive} disabled={busy !== null || !active.dirty}>
-              {busy === "save" ? <Spinner /> : null} {active.dirty ? "Save changes" : "Saved"}
+            <Button onClick={() => once(storeActive)} disabled={busy !== null || (!active.dirty && !elsewhere)}>
+              {busy === "save" ? <Spinner /> : null} {elsewhere ? "Save a copy to this project" : active.dirty ? "Save changes" : "Saved"}
             </Button>
             <Button variant="secondary" onClick={exportHtml}>
               Export HTML
