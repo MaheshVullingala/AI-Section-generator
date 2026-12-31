@@ -108,7 +108,6 @@ export function Home() {
   /** "all", a workspace id, "personal" or "shared". */
   const [space, setSpace] = useState("all");
   const [error, setError] = useState("");
-  const [createError, setCreateError] = useState("");
   const [brief, setBrief] = useState("");
   const [target, setTarget] = useState("");
   const [starting, setStarting] = useState(false);

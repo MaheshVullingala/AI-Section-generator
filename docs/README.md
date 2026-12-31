@@ -142,7 +142,7 @@ is saved when the same person signs in again.
 
 ## Configuration
 
-Build-time (baked into the browser bundle, passed as Docker build args):
+Build-time (baked into the browser bundle, passed as `podman build --build-arg` values):
 
 | Variable | What |
 |---|---|

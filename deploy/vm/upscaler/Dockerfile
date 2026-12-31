@@ -1,5 +1,5 @@
 # Imagio's image upscaler (see server.py). Build on the VM, from the app folder:
-#   docker build -t imagio-upscaler:latest deploy/vm/upscaler
+#   podman build -t localhost/imagio-upscaler:latest deploy/vm/upscaler
 #
 # The build downloads from docker.io and pypi.org; running it needs no internet.
 # Model: Real-ESRGAN x4plus by Xintao Wang et al. (BSD-3-Clause), taken from the

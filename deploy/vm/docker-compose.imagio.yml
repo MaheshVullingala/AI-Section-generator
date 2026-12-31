@@ -4,8 +4,12 @@
 # It renames every container (imagio-*) so nothing clashes with content-intake's
 # supabase-* containers, and adds the Imagio app. Start only the services Imagio needs:
 #
-#   docker compose -p imagio -f docker-compose.yml -f docker-compose.imagio.yml \
+#   podman compose -p imagio -f docker-compose.yml -f docker-compose.imagio.yml \
 #     up -d db auth rest storage imgproxy meta studio api-gw app
+#
+# Written for Podman on RHEL 9 (also works with Docker). Every service uses
+# restart: always so podman-restart.service brings the stack back after a reboot.
+# SELinux: the official file already labels its bind mounts with :z / :Z.
 #
 # Realtime, edge functions and the pooler are left off: Imagio doesn't use them.
 # Ports: only the API gateway (API_GW_HTTP_PORT in .env, e.g. 8100) and the app
@@ -14,20 +18,28 @@
 services:
   db:
     container_name: imagio-db
+    restart: always
   auth:
     container_name: imagio-auth
+    restart: always
   rest:
     container_name: imagio-rest
+    restart: always
   storage:
     container_name: imagio-storage
+    restart: always
   imgproxy:
     container_name: imagio-imgproxy
+    restart: always
   meta:
     container_name: imagio-meta
+    restart: always
   studio:
     container_name: imagio-studio
+    restart: always
   api-gw:
     container_name: imagio-api-gw
+    restart: always
   realtime:
     container_name: realtime-dev.imagio-realtime
   functions:
@@ -37,8 +49,8 @@ services:
 
   app:
     container_name: imagio-app
-    image: imagio:latest          # built with the Dockerfile in the repo root
-    restart: unless-stopped
+    image: localhost/imagio:latest   # built on the VM with `podman build` from the Dockerfile in the bundle
+    restart: always
     env_file: ./imagio-app.env    # AI API key, service role key, optional model overrides
     ports:
       - 127.0.0.1:${IMAGIO_APP_PORT:-3100}:3000

@@ -379,7 +379,7 @@ export function KitStudio({ projectId }: { projectId: string }) {
             </div>
           )}
           <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_400px]">
-            <div className="min-w-0 self-start xl:sticky xl:top-20">
+            <div className="min-w-0 self-start xl:sticky xl:top-[calc(var(--f-header,4rem)+1rem)]">
               <Preview code={code} designSystem={ds} rootClass={PREVIEW_CLASS} breakpoints={breakpoints} />
             </div>
             <DiagramForm value={diagram} onChange={setDiagram} />
