@@ -181,6 +181,8 @@ export function InteractiveStudio() {
   const setRegion = (id: string, patch: Partial<ImageRegion>) =>
     setCfg((c) => (c ? { ...c, regions: c.regions.map((r) => (r.id === id ? { ...r, ...patch } : r)) } : c));
 
+  /** Goes up with each upload or search for parts, so a late answer for an earlier image is ignored. */
+  const run = useRef(0);
   /** Resolves to true once the image is on screen. */
   async function addFile(file: File): Promise<boolean> {
     setError(null);
@@ -190,11 +192,13 @@ export function InteractiveStudio() {
       return false;
     }
     setBusy("upload");
+    const mine = ++run.current;
     try {
       const url = URL.createObjectURL(file);
       const size = await loadSize(url);
       const src = await uploadImage(file);
       const opened = into ? await store.getSection(into) : null;
+      if (mine !== run.current) return false;
       const empty = opened && isUntouched(opened, opened.projectId) ? opened : null;
       if (localUrl) URL.revokeObjectURL(localUrl);
       fileRef.current = file;
@@ -221,10 +225,10 @@ export function InteractiveStudio() {
       if (sectionParam) router.replace("/images?tab=interactive", { scroll: false });
       return true;
     } catch (e) {
-      setError((e as Error).message);
+      if (mine === run.current) setError((e as Error).message);
       return false;
     } finally {
-      setBusy(null);
+      if (mine === run.current) setBusy(null);
     }
   }
 
@@ -254,6 +258,7 @@ export function InteractiveStudio() {
     if (!cfg && about === undefined) return;
     setBusy("claude");
     setError(null);
+    const mine = ++run.current;
     try {
       let dataUrl: string;
       if (fileRef.current) dataUrl = await fileToDataUrl(fileRef.current, 1568);
@@ -269,6 +274,7 @@ export function InteractiveStudio() {
         body: JSON.stringify({ image: dataUrl, width: size.w, height: size.h, note: about ?? note }),
       }));
       const data = await res.json();
+      if (mine !== run.current) return;
       if (!res.ok) throw new Error(data.error ?? "Imagio couldn't read the image.");
       const regions = cleanRegions(data.regions);
       if (!regions.length) throw new Error("Imagio didn't find any parts. Draw them on the image instead.");
@@ -287,9 +293,9 @@ export function InteractiveStudio() {
       );
       setSel(regions[0].id);
     } catch (e) {
-      setError((e as Error).message);
+      if (mine === run.current) setError((e as Error).message);
     } finally {
-      setBusy(null);
+      if (mine === run.current) setBusy(null);
     }
   }
 

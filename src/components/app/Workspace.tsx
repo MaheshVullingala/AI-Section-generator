@@ -392,9 +392,10 @@ export function Workspace({ sectionId }: { sectionId: string }) {
       setProject(p);
       if (s?.spec.intensity) setIntensity(s.spec.intensity);
       setOpeningVisual(false);
-      if (handedOver.current && s?.versions.length) {
+      const returning = handedOver.current;
+      handedOver.current = false;
+      if (returning && s?.versions.length) {
         // Back from making the visual, which this section now holds: its prompt is used up.
-        handedOver.current = false;
         setVisual(false);
         setText("");
         setImages([]);
@@ -809,7 +810,7 @@ export function Workspace({ sectionId }: { sectionId: string }) {
         handOver({ kind: "image", sectionId, prompt, file: usable ? file : dataUrlToFile(picked.dataUrl, `${picked.name.replace(/\.[a-z0-9]+$/i, "")}.jpg`) });
       } else {
         const image = picked ? { name: picked.name, url: file ? await fileToDataUrl(file, 1568) : picked.dataUrl } : null;
-        handOver({ kind: "diagram", sectionId, prompt, content: diagramText(prompt), image });
+        handOver({ kind: "diagram", sectionId, prompt, content: diagramText(prompt, !!picked), image });
       }
       handedOver.current = true;
       setVisualAsked(false);
@@ -1116,7 +1117,7 @@ export function Workspace({ sectionId }: { sectionId: string }) {
                 )}
                 <button
                   type="submit"
-                  disabled={visualOn ? openingVisual || (images.length > 0 && overAllowance) || (!text.trim() && !images.length) : !!busy || enhancing || overAllowance || (!text.trim() && !images.length && !brand.length)}
+                  disabled={visualOn ? openingVisual || (images.length > 0 && overAllowance) : !!busy || enhancing || overAllowance || (!text.trim() && !images.length && !brand.length)}
                   className="f-spark h-9 rounded-lg px-4 text-sm font-bold transition disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   {!hasDesign && !section.messages.length ? "Generate" : "Send"}

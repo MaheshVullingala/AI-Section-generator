@@ -25,6 +25,16 @@ describe("diagramText", () => {
     expect(diagramText(`Make a block diagram:\n${LIST}`)).toBe(LIST);
     expect(buildDiagram(diagramText(`From IP to silicon\n${LIST}`))!.diagram.heading).toBe("From IP to silicon");
   });
+  it("keeps a first stage named with a request word", () => {
+    const list = "Design\n- RTL\n- Verification\nManufacture\n- Fab\n- Test";
+    expect(diagramText(list)).toBe(list);
+  });
+  it("passes on a single box or heading when a picture has the rest", () => {
+    expect(diagramText("- Protocol IP: our own wording")).toBe("");
+    expect(diagramText("- Protocol IP: our own wording", true)).toBe("- Protocol IP: our own wording");
+    expect(diagramText("Make this\nHeading: Our IP", true)).toBe("Heading: Our IP");
+    expect(diagramText("A diagram of our flow: from IP to silicon", true)).toBe("");
+  });
   it("accepts a chain of arrows", () => {
     expect(diagramText("IP -> Subsystem -> Silicon")).not.toBe("");
   });

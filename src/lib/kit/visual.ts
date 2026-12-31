@@ -1,3 +1,4 @@
+import { parseContent } from "./content";
 import { buildDiagram } from "./diagram";
 
 /** The kinds of interactive visual people can make from the new section prompt. */
@@ -16,14 +17,27 @@ export function suggestVisual(prompt: string): VisualKind | null {
 /** A first line that asks for something ("A block diagram of…") rather than naming the section. */
 const REQUEST = /^(an?|please|create|make|build|design|draw|show|turn|generate|add|use|explain|i|we|can|could)\b/i;
 
+const BULLET = /^\s*[-*•]\s+\S/m;
+
+/** Whether the first line is such a request. Right above a bullet it may be a stage called "Design" or "Build". */
+function opensWithRequest(lines: string[]): boolean {
+  const first = lines[0].trim();
+  if (!REQUEST.test(first)) return false;
+  const next = lines.slice(1).find((l) => l.trim());
+  if (!next) return false;
+  return !BULLET.test(next) || /\b(diagrams?|flow ?charts?|visual|section)\b/i.test(first) || (first.endsWith(":") && first.split(/\s+/).length > 2);
+}
+
 /**
- * The part of a prompt that lists a diagram's boxes, or "" when it lists none. An opening request is
- * left out, so it doesn't become the section's heading.
+ * The part of a prompt that describes a diagram's boxes, or "" when it has none. An opening request is
+ * left out, so it doesn't become the section's heading. With a picture, one box or a heading is enough,
+ * since the picture has the rest.
  */
-export function diagramText(prompt: string): string {
+export function diagramText(prompt: string, hasImage = false): string {
   const lines = prompt.trim().split(/\r?\n/);
-  const text = lines.length > 1 && REQUEST.test(lines[0].trim()) ? lines.slice(1).join("\n").trim() : prompt.trim();
-  return buildDiagram(text) ? text : "";
+  const text = opensWithRequest(lines) ? lines.slice(1).join("\n").trim() : prompt.trim();
+  if (buildDiagram(text)) return text;
+  return hasImage && (BULLET.test(text) || /^\s*(heading|title|intro|introduction|subheading)\s*:/im.test(text) || parseContent(text).links.length > 0) ? text : "";
 }
 
 /** What still has to be added before this kind of visual can be made, or "" when nothing is missing. */
