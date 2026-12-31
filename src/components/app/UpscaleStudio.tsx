@@ -1,8 +1,9 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { fileStem } from "@/lib/fileName";
 import { MAX_UPLOAD_BYTES, suggestScale, tooLarge, type Scale, type Size } from "@/lib/upscale/sizes";
 import { useUpscale, useUpscaleAvailable } from "@/lib/upscale/useUpscale";
+import { useUnsaved } from "@/lib/unsaved";
 import { Button, Card, Spinner, cx } from "../ui";
 import { useRole } from "./AuthGate";
 import { BeforeAfter } from "./BeforeAfter";
@@ -23,13 +24,11 @@ export function UpscaleStudio() {
   const [picture, setPicture] = useState<Picture | null>(null);
   const [scale, setScale] = useState<Scale>(2);
   const [error, setError] = useState("");
+  const [downloaded, setDownloaded] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const { naming, setNaming, products, remember } = useNaming();
 
-  const url = picture?.url;
-  useEffect(() => {
-    if (url) return () => URL.revokeObjectURL(url);
-  }, [url]);
+  useUnsaved(state.step === "done" && !downloaded);
 
   if (!isMaker || available === false)
     return (
@@ -57,6 +56,7 @@ export function UpscaleStudio() {
     }
     if (tooLarge(size)) return setError(`This image is already large (${size.w} x ${size.h}). Upscaling takes images up to 2 megapixels, such as 1600 x 1200.`);
     reset();
+    if (picture) URL.revokeObjectURL(picture.url);
     setScale(suggestScale(size) ?? 2);
     setPicture({ file, url: URL.createObjectURL(file), size });
   };
@@ -157,14 +157,20 @@ export function UpscaleStudio() {
               <a
                 href={done.url}
                 download={name}
-                onClick={remember}
+                onClick={() => {
+                  remember();
+                  setDownloaded(true);
+                }}
                 className="inline-flex rounded-lg bg-[var(--f-ink)] px-3.5 py-2 text-sm font-semibold text-[var(--f-on-ink)] hover:opacity-90"
               >
                 Download
               </a>
             </div>
           ) : (
-            <Button onClick={() => start(() => picture.file, scale)} disabled={!available}>
+            <Button onClick={() => {
+                setDownloaded(false);
+                void start(() => picture.file, scale);
+              }} disabled={!available}>
               {available === null && <Spinner />}
               Upscale
             </Button>

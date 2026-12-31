@@ -28,8 +28,8 @@ async function call(path: string, init: RequestInit = {}): Promise<Response> {
   throw Object.assign(new Error(typeof data.error === "string" ? data.error : "The image couldn't be upscaled. Try again."), { status: res.status });
 }
 
-/** Tries again after a short network drop, which shouldn't lose minutes of work. A clear "no" from the server ends it. */
-async function patiently<T>(work: () => Promise<T>, live: () => boolean, tries = 5): Promise<T> {
+/** Tries again for about 2 minutes after a network drop, which shouldn't lose minutes of work. A clear "no" from the server ends it. */
+async function patiently<T>(work: () => Promise<T>, live: () => boolean, tries = 40): Promise<T> {
   for (let i = 1; ; i++) {
     try {
       return await work();
@@ -82,6 +82,8 @@ export function useUpscale() {
     return () => {
       mounted.current = false;
       stop();
+      // Next only hides recent pages, so a return must not show a job that was stopped.
+      setState({ step: "idle" });
     };
   }, [stop]);
 

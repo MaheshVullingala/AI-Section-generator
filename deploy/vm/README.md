@@ -233,7 +233,7 @@ do this, but a compose stack is simpler to keep in step with Supabase's updates.
 - **Update the app**: on your PC, run `make-vm-bundle.ps1` again and `scp` the new
   `imagio-vm.tar.gz` to `/tmp/` on the VM. On the VM, replace the app folder and rebuild:
   `rm -rf /opt/imagio/app`, `tar -xzf /tmp/imagio-vm.tar.gz -C /opt/imagio`, step 6 again, then
-  `podman compose -p imagio -f podman-compose.yml -f podman-compose.imagio.yml up -d app`.
+  `podman compose -p imagio -f docker-compose.yml -f docker-compose.imagio.yml up -d app`.
   If an update adds a new file under `supabase/migrations/`, run that one file like in
   step 4 first (only the new one, not the whole folder), then `podman restart imagio-rest`.
 - **Backup** (daily cron is a good idea):

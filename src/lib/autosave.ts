@@ -132,14 +132,17 @@ export function useAutosave<T>(save: (item: T) => Promise<T>, onSaved: (stored: 
         window.removeEventListener("beforeunload", onLeave);
         window.removeEventListener("online", onOnline);
       };
-      if (!saver.unsaved) return close();
-      // Until it's stored, signing out and closing the tab still have to know about it.
-      const stop = saver.subscribe(() => {
-        if (saver.unsaved && !saver.refused) return;
-        stop();
-        close();
+      // The editor hands over its last change just after this, so look once that's in.
+      queueMicrotask(() => {
+        if (!saver.unsaved) return close();
+        // Until it's stored, signing out and closing the tab still have to know about it.
+        const stop = saver.subscribe(() => {
+          if (saver.unsaved && !saver.refused) return;
+          stop();
+          close();
+        });
+        saver.flush();
       });
-      saver.flush();
     };
   }, [saver]);
   return { saver, status };

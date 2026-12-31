@@ -154,6 +154,7 @@ export function InteractiveStudio() {
     })();
     return () => {
       off = true;
+      setBusy((b) => (b === "load" ? null : b));
       if (loaded.current === sectionParam) loaded.current = null;
     };
   }, [sectionParam]);
@@ -433,7 +434,8 @@ export function InteractiveStudio() {
       setSavedAs({ cfg: same ? final : cfg, title });
       setSaved(next.id);
       loaded.current = next.id;
-      router.replace(`/images?tab=interactive&section=${next.id}`, { scroll: false });
+      // Only while this tab is showing: don't pull the person off the one they moved to.
+      if (window.location.pathname === "/images" && new URLSearchParams(window.location.search).get("tab") === "interactive") router.replace(`/images?tab=interactive&section=${next.id}`, { scroll: false });
     } catch (e) {
       setError((e as Error).message);
     } finally {

@@ -55,6 +55,8 @@ export function KitStudio({ projectId }: { projectId: string }) {
   const [busy, setBusy] = useState<"image" | "generate" | "save" | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const request = useRef<AbortController | null>(null);
+  /** The new section, kept for another try when a save fails, so trying again never makes a second one. */
+  const made = useRef<Section | null>(null);
 
   useEffect(() => {
     let live = true;
@@ -68,17 +70,35 @@ export function KitStudio({ projectId }: { projectId: string }) {
       });
     return () => {
       live = false;
-      request.current?.abort();
     };
   }, [projectId]);
+
+  // Leaving the page only hides it (Next keeps recent pages), so put it back in a usable state for a return.
+  const done = useRef(false);
+  useEffect(
+    () => () => {
+      request.current?.abort();
+      setBusy(null);
+      if (!done.current) return;
+      done.current = false;
+      made.current = null;
+      setDiagram(null);
+      setImage(null);
+      setContent("");
+      setUnplaced([]);
+      setNotice("");
+      setStep("pick");
+    },
+    [],
+  );
 
   useEffect(() => {
     window.scrollTo(0, 0);
   }, [step]);
 
   // The diagram isn't saved until the end, so warn before the tab closes on it.
-  const [saved, setSaved] = useState(false);
-  const unsaved = !!diagram && !saved;
+  const unsaved = !!diagram;
+  useUnsaved(unsaved);
   useEffect(() => {
     if (!unsaved) return;
     const warn = (e: BeforeUnloadEvent) => e.preventDefault();
@@ -91,21 +111,16 @@ export function KitStudio({ projectId }: { projectId: string }) {
   const sample = useMemo(() => (ds ? compileScene(diagramScene(SAMPLE_DIAGRAM, ds), { rootClass: PREVIEW_CLASS }) : null), [ds]);
   const code = useMemo(() => (ds && diagram ? compileScene(diagramScene(diagram, ds), { rootClass: PREVIEW_CLASS }) : null), [ds, diagram]);
 
-  /** One save at a time: signing out during a save waits for it instead of making a second section. */
-  const saving = useRef<Promise<void> | null>(null);
-  const save = () =>
-    (saving.current ??= storeNow().finally(() => {
-      saving.current = null;
-    }));
-  async function storeNow() {
-    if (!diagram || !project || !ds || saved) return;
+  async function save() {
+    if (!diagram || !project || !ds) return;
     setBusy("save");
     setError("");
     try {
-      const s = newSection(project, diagram.heading.trim().slice(0, 80) || "Block diagram");
+      const s = (made.current ??= newSection(project, ""));
       const scene = diagramScene(diagram, ds);
       const next: Section = {
         ...s,
+        title: diagram.heading.trim().slice(0, 80) || "Block diagram",
         spec: { ...s.spec, sectionType: "Block diagram" },
         messages: [
           {
@@ -117,15 +132,14 @@ export function KitStudio({ projectId }: { projectId: string }) {
         ],
         versions: [{ id: uid("v"), scene, ...compileScene(scene, { rootClass: s.id }), instruction: "Made with the chip kit: block diagram", createdAt: Date.now() }],
       };
-      await store.saveSection(next);
-      setSaved(true);
+      await whileBusy(store.saveSection(next));
+      done.current = true;
       router.push(`/s/${next.id}`);
     } catch (e) {
       setError((e as Error).message || "The section couldn't be saved. Try again.");
       setBusy(null);
     }
   }
-  useUnsaved(unsaved, save);
 
   if (project === undefined) return <Shell>Loading…</Shell>;
   if (!project || !ds)
@@ -382,7 +396,9 @@ export function KitStudio({ projectId }: { projectId: string }) {
             <div className="min-w-0 self-start xl:sticky xl:top-[calc(var(--f-header,4rem)+1rem)]">
               <Preview code={code} designSystem={ds} rootClass={PREVIEW_CLASS} breakpoints={breakpoints} />
             </div>
-            <DiagramForm value={diagram} onChange={setDiagram} />
+            <div inert={busy === "save"}>
+              <DiagramForm value={diagram} onChange={setDiagram} />
+            </div>
           </div>
         </div>
       )}
