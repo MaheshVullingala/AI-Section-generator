@@ -369,6 +369,11 @@ h3 {
   transform: translateY(-2px);
   box-shadow: var(--f-shadow-lg);
 }
+/* The lift traps an open menu in its card's layer, so raise the card above the ones after it. */
+.sg-lock:has([role="menu"]) {
+  position: relative;
+  z-index: 10;
+}
 
 /* Moving brand gradient: the one bright accent of the app. */
 .f-spark {
