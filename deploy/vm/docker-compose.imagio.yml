@@ -62,8 +62,8 @@ services:
   # time, and leaves one of the VM's four cores free. Not published: only the app can reach it.
   upscaler:
     container_name: imagio-upscaler
-    image: imagio-upscaler:latest  # built from deploy/vm/upscaler
-    restart: unless-stopped
+    image: localhost/imagio-upscaler:latest   # built with `podman build` from deploy/vm/upscaler
+    restart: always
     init: true
     cpus: 3
     mem_limit: 4g

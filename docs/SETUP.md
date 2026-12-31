@@ -255,7 +255,7 @@ podman compose -p imagio -f docker-compose.yml -f docker-compose.imagio.yml up -
 | Restart app | `podman restart imagio-app` |
 | Stop everything | `podman compose -p imagio -f docker-compose.yml -f docker-compose.imagio.yml down` |
 | Start on boot (once) | Rootless: `sudo loginctl enable-linger $USER` then `systemctl --user enable --now podman-restart.service`. Rootful: `sudo systemctl enable --now podman-restart.service` |
-| Start upscaling again after that | the `up -d upscaler` command in [section 10](#10-image-upscaling-optional), if you use it |
+| Start upscaling after "Stop everything" | the `up -d upscaler` command in [section 10](#10-image-upscaling-optional), if you use it |
 | Update the app | Unpack the new bundle into `/opt/imagio/app`, run step 2, then step 3 |
 
 **Rootful or rootless:** run Imagio the same way content-intake runs. If content-intake's
