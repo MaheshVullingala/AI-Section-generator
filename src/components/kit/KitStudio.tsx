@@ -7,6 +7,7 @@ import { cleanRegions } from "@/lib/interactive/types";
 import { EXAMPLE_CONTENT } from "@/lib/kit/content";
 import { buildDiagram, SAMPLE_DIAGRAM, starterDiagram, type FoundParts } from "@/lib/kit/diagram";
 import { diagramScene } from "@/lib/kit/scene";
+import { isUntouched, kitTitle } from "@/lib/kit/target";
 import type { Diagram } from "@/lib/kit/types";
 import { compileScene } from "@/lib/scene/compile";
 import { newSection, store } from "@/lib/storage";
@@ -59,6 +60,7 @@ export function KitStudio({ projectId }: { projectId: string }) {
   const request = useRef<AbortController | null>(null);
   /** The new section, kept for another try when a save fails, so trying again never makes a second one. */
   const made = useRef<Section | null>(null);
+  const versionId = useRef("");
 
   useEffect(() => {
     let live = true;
@@ -84,6 +86,7 @@ export function KitStudio({ projectId }: { projectId: string }) {
       if (!done.current) return;
       done.current = false;
       made.current = null;
+      versionId.current = "";
       setDiagram(null);
       setImage(null);
       setContent("");
@@ -117,17 +120,20 @@ export function KitStudio({ projectId }: { projectId: string }) {
     if (!diagram || !project || !ds) return;
     setBusy("save");
     setError("");
+    versionId.current ||= uid("v");
     try {
-      if (!made.current) {
-        const empty = into ? await store.getSection(into) : null;
-        const fits = empty && empty.projectId === project.id && !empty.messages.length && !empty.versions.length && !empty.variants.length && !empty.draft;
-        made.current = fits ? empty : newSection(project, "");
+      // Checked on every try: someone may have worked in the section since.
+      const target = into ? await store.getSection(into) : null;
+      if (target?.versions.some((v) => v.id === versionId.current)) {
+        // The last try was stored after all; only its answer got lost.
+        done.current = true;
+        return router.push(`/s/${target.id}`);
       }
-      const s = made.current;
+      const s = isUntouched(target, project.id) ? target : (made.current ??= newSection(project, ""));
       const scene = diagramScene(diagram, ds);
       const next: Section = {
         ...s,
-        title: diagram.heading.trim().slice(0, 80) || "Block diagram",
+        title: kitTitle(s.title, diagram.heading),
         spec: { ...s.spec, sectionType: "Block diagram" },
         messages: [
           {
@@ -137,7 +143,7 @@ export function KitStudio({ projectId }: { projectId: string }) {
             createdAt: Date.now(),
           },
         ],
-        versions: [{ id: uid("v"), scene, ...compileScene(scene, { rootClass: s.id }), instruction: "Made with the design kit: block diagram", createdAt: Date.now() }],
+        versions: [{ id: versionId.current, scene, ...compileScene(scene, { rootClass: s.id }), instruction: "Made with the design kit: block diagram", createdAt: Date.now() }],
       };
       await whileBusy(store.saveSection(next));
       done.current = true;
