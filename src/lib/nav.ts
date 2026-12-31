@@ -20,7 +20,7 @@ export interface NavItem {
 /** Pages grouped under the Tools menu for admins, web designers and web developers. */
 export const TOOLS: NavItem[] = [
   { href: "/brand", label: "Brand library", hint: "Brand elements and their motions" },
-  { href: "/images", label: "Image studio", hint: "Thumbnails and interactive images" },
+  { href: "/images", label: "Image studio", hint: "Thumbnails, interactive images and upscaling" },
   { href: "/pdf", label: "PDF to HTML", hint: "Datasheets and documents as web pages" },
 ];
 

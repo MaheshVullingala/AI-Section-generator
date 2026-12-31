@@ -31,7 +31,7 @@ For setting it up (settings, database, sign-in, AI, storage, commands, ports), s
 | Fill `/f/[id]` | everyone | Fill a template with your own text, images, links and items; layout and styles stay locked. Export or copy the code. |
 | PDF to HTML `/pdf` | design team | Convert a PDF (for example a datasheet) into an on-brand web page using a template. |
 | Chip kit `/p/<project>/kit` | design team | Pick a ready-made section type, add an image and text, check the result, save it as a normal section. **Block diagram** turns a flat diagram into live boxes and arrows. |
-| Image studio `/images` | design team | **Thumbnails**: make video thumbnails (including from a Vidyard ID). **Interactive images**: upload a picture, let Imagio find its parts and turn them into hotspots with effects. |
+| Image studio `/images` | design team | **Thumbnails**: make video thumbnails (including from a Vidyard ID). **Interactive images**: upload a picture, let Imagio find its parts and turn them into hotspots with effects. **Upscale**: make a small picture 2x or 4x larger; Interactive images offers it too when a picture is under 1200 px. |
 | Brand library `/brand` | design team | Preview the brand elements (cube cluster, arrow field, hex corner) and their motions; recolour and favourite them. |
 | Usage `/usage` | everyone | Your AI spend this month. Admins also see the team budget, people, requests for more and spend by job and model. |
 | Admin `/admin` | admins | Access requests, members, roles and the Can approve switch, workspaces, setup codes, budgets, app settings. |

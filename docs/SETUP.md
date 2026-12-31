@@ -59,6 +59,7 @@ you must rebuild (or restart `npm run dev`).
 | `CLAUDE_PREMIUM_ENABLED` | `false` hides the Premium option | `true` |
 | `CLAUDE_GENERATE_EFFORT` | Effort for designs: `low`, `medium`, `high`, `xhigh`, `max` | `medium` |
 | `CLAUDE_REFINE_EFFORT` | Effort for refinements | `medium` |
+| `UPSCALE_URL` | Address of the image upscaler ([section 10](#10-image-upscaling-optional)). Upscaling is off without it. VM: `http://imagio-upscaler:8200` | not set |
 | `ALLOW_NO_AUTH` | `true` lets a production build run without Supabase (no sign-in). Only for a private test. | not set |
 
 ### Example `.env.local` (local PC, cloud database)
@@ -255,6 +256,7 @@ Full VM walk-through: [deploy/vm/README.md](../deploy/vm/README.md).
 | 3100 | App container on the VM | `127.0.0.1` only (nginx) |
 | 8100 | Imagio Supabase API gateway on the VM (auth, REST, storage, Studio) | `127.0.0.1` only (nginx) |
 | 443 / 80 | nginx: `imagio.example.com` → 3100, `imagio-api.example.com` → 8100 | Users |
+| 8200 | Image upscaler inside the Imagio stack (optional) | Not published; the app container only |
 | 5432 | Postgres inside the Imagio stack | Not published; containers only |
 | 8000 | content-intake's own Supabase gateway (default), untouched | — |
 | 443 out | `api.anthropic.com` (AI) and, for the one-time copy, the cloud database pooler (5432 out) | Outbound from the VM |
@@ -319,3 +321,36 @@ for f in /opt/imagio/app/supabase/migrations/*.sql; do
 done
 ```
 Only do this on the new VM database, never on the cloud project.
+
+---
+
+## 10. Image upscaling (optional)
+
+Makes small pictures 2x or 4x larger: **Image studio > Upscale**, and an offer in **Interactive
+images** when a picture is under 1200 px. It runs Real-ESRGAN in its own container on the VM's CPU.
+Pictures never leave the VM, and it uses no AI credit.
+
+What to expect on 4 vCPU / 16 GB: it uses up to 3 cores and about 2 GB of memory (limit 4 GB) while
+it works, one picture at a time, with up to 8 waiting. An 800 x 560 picture takes about 2 to 3
+minutes; the largest it accepts (2 megapixels) about 10 to 12. Restarting the container clears the line.
+
+**Turn it on (VM):**
+```bash
+# 1. Build it. This downloads from docker.io and pypi.org; running it needs no internet.
+cd /opt/imagio/app
+docker build -t imagio-upscaler:latest deploy/vm/upscaler
+
+# 2. Use the compose file that has the upscaler in it.
+cp deploy/vm/docker-compose.imagio.yml /opt/imagio/supabase/
+
+# 3. Tell the app where it is, then start both.
+cd /opt/imagio/supabase
+echo 'UPSCALE_URL=http://imagio-upscaler:8200' >> imagio-app.env
+docker compose -p imagio -f docker-compose.yml -f docker-compose.imagio.yml up -d upscaler app
+```
+If you changed your copy of `docker-compose.imagio.yml`, add the `upscaler` part to it by hand in step 2.
+
+**Turn it off:** remove the `UPSCALE_URL` line, run the last command with only `app`, then
+`docker stop imagio-upscaler`.
+
+**Logs:** `docker logs imagio-upscaler`

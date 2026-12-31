@@ -28,6 +28,7 @@ import { fileStem } from "@/lib/fileName";
 import { Button, Card, Chip, Field, Input, Select, Spinner, Textarea, cx } from "../ui";
 import { FileNameFields, useNaming } from "./FileNameFields";
 import { useRole } from "./AuthGate";
+import { UpscaleOffer } from "./UpscaleOffer";
 
 type Panel = "parts" | "interactive" | "animate" | "look" | "save";
 type Drag =
@@ -82,6 +83,8 @@ export function InteractiveStudio() {
   const [stage, setStage] = useState<"edit" | "live">("edit");
   const hasImage = cfg !== null;
   const [showMini, setShowMini] = useState(true);
+  /** The picture made by the last upscale, so it isn't offered again for the result. */
+  const [upscaledSrc, setUpscaledSrc] = useState("");
   const { naming, setNaming, products, remember } = useNaming();
   // Fit the editing board to the space it has, keeping the image's shape.
   const fitRef = useRef<HTMLDivElement>(null);
@@ -180,6 +183,27 @@ export function InteractiveStudio() {
       setSel(null);
       setPanel("parts");
       if (sectionParam) router.replace("/images?tab=interactive", { scroll: false });
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  /** Swaps in the upscaled picture. Parts keep their place, since they are stored as fractions of the image. */
+  async function applyUpscaled(blob: Blob) {
+    setBusy("upload");
+    setError(null);
+    try {
+      const file = new File([blob], blob.type === "image/png" ? "upscaled.png" : "upscaled.jpg", { type: blob.type });
+      const src = await uploadImage(file);
+      const url = URL.createObjectURL(file);
+      const size = await loadSize(url);
+      if (localUrl) URL.revokeObjectURL(localUrl);
+      fileRef.current = file;
+      setLocalUrl(url);
+      setUpscaledSrc(src);
+      update({ src, width: size.w, height: size.h });
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -486,6 +510,22 @@ export function InteractiveStudio() {
                 Replace image
               </Button>
             </div>
+
+            {cfg.src !== upscaledSrc && (
+              <UpscaleOffer
+                key={cfg.src}
+                size={{ w: cfg.width, h: cfg.height }}
+                preview={imgSrc}
+                getImage={async () => {
+                  if (fileRef.current) return fileRef.current;
+                  const res = await fetch(cfg.src);
+                  if (!res.ok) throw new Error("The image couldn't be opened.");
+                  return res.blob();
+                }}
+                onUse={applyUpscaled}
+                disabled={busy !== null}
+              />
+            )}
 
             {stage === "edit" ? (
               <div className="relative flex min-h-[320px] flex-1 flex-col rounded-2xl border border-slate-200 bg-white p-3">

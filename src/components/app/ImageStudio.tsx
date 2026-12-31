@@ -5,6 +5,7 @@ import { cx } from "../ui";
 import { Shell } from "./Shell";
 import { InteractiveStudio } from "./InteractiveStudio";
 import { ThumbnailStudio } from "./ThumbnailStudio";
+import { UpscaleStudio } from "./UpscaleStudio";
 
 /**
  * Image studio: one page for the image tools, one tab each. Add a tool by adding a
@@ -15,6 +16,7 @@ import { ThumbnailStudio } from "./ThumbnailStudio";
 const TABS = [
   { id: "thumbnails", label: "Thumbnails" },
   { id: "interactive", label: "Interactive images" },
+  { id: "upscale", label: "Upscale" },
 ] as const;
 type TabId = (typeof TABS)[number]["id"];
 
@@ -47,6 +49,7 @@ export function ImageStudio() {
       <div className="flex flex-col lg:h-[calc(100dvh-7rem)] lg:min-h-[560px] xl:h-[calc(100dvh-4rem)]">
         {tab === "thumbnails" && <ThumbnailStudio />}
         {tab === "interactive" && <InteractiveStudio />}
+        {tab === "upscale" && <UpscaleStudio />}
       </div>
     </Shell>
   );
