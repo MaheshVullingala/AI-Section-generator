@@ -24,3 +24,15 @@ it without asking. Skip it only when nothing but documentation text or images ch
    still open after that, stop and tell the owner.
 5. Put the verdict, what was fixed and what was left in the pull request description under
    "Code review", then hand the work over.
+
+## Criticizing an idea
+
+When the owner asks for an idea, plan or mockup to be criticized, challenged or checked for gaps, use the
+`idea-critic` agent (`.claude/agents/idea-critic.md`). Asking for criticism is the request to run it.
+
+1. Give it the idea in the owner's own words, with paths to any mockup or document. Don't add what you
+   think of the idea, and don't defend it. If `idea-critic` isn't in your list of agents, start a
+   general-purpose agent and have it follow that file.
+2. Pass its report on in full. Don't soften it, and don't add praise. If you know a point is factually
+   wrong, say so next to that point.
+3. Don't change or build anything because of the report until the owner decides.
