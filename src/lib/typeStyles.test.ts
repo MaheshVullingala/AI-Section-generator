@@ -95,5 +95,13 @@ describe("importing JSON text styles", () => {
   });
   it("reads CSS that starts with an attribute selector", () => {
     expect(readTokens('[data-theme="light"] { --color-primary: #123456; }').colors).toEqual({ primary: "#123456" });
+    expect(readTokens("[data-theme=light]{/*x*/--color-primary:#123456}").colors).toEqual({ primary: "#123456" });
+  });
+  it("isn't fooled by CSS names inside JSON text", () => {
+    expect(readTokens(JSON.stringify({ color: { primary: { $value: "#123456", $type: "color", $description: "Maps to --color-primary: main blue" } } })).colors).toEqual({ primary: "#123456" });
+  });
+  it("gives bare letter spacing a unit but leaves line height", () => {
+    const t = readTokens(JSON.stringify({ text: { h1: { $type: "typography", $value: { letterSpacing: -0.5, lineHeight: 1.2 } } } })).typography[0];
+    expect(t).toEqual({ name: "h1", letterSpacing: "-0.5px", lineHeight: "1.2" });
   });
 });

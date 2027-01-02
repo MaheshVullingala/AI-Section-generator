@@ -198,15 +198,15 @@ export function TypographyTab({ ds, onChange, fonts, readOnly }: { ds: DesignSys
         {missing.length > 0 && (
           <div role="status" className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900">
             <p className="min-w-0 flex-1 basis-72">
-              {missing.join(", ")} {fixable
-                ? "has no font link, so the examples and your sections may show a substitute font."
-                : fonts.unread
-                  ? "couldn't be checked, because one of the font links can't be read from here. The examples may show a substitute font. Check the link, or look at a section's preview."
-                  : "isn't in any of your font links, so the examples and your sections may show a substitute font. Check the links below, or pick another font."}
+              {missing.join(", ")} {fonts.unread
+                ? "couldn't be checked, because one of the font links can't be read from here. The examples may show a substitute font. Check the link, or look at a section's preview."
+                : fixable
+                  ? "has no font link, so the examples and your sections may show a substitute font."
+                  : "didn't load from your font links, so the examples and your sections may show a substitute font. Check the links below, or pick another font."}
             </p>
             {fixable && !readOnly && (
               <Button type="button" variant="secondary" onClick={() => onChange(fixed)}>
-                Add the missing link
+                Add a Google Fonts link
               </Button>
             )}
           </div>

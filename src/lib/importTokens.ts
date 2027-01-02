@@ -23,18 +23,28 @@ export interface ImportChange {
 }
 
 /** JSON starts with a bracket, but so does CSS like [data-theme] { --color-text: #111 }. */
-export const looksLikeJson = (text: string) => /^\s*[[{]/.test(text.replace(/^\uFEFF/, "")) && !/(^|[{;\s])--[\w-]+\s*:/.test(text);
+function isJson(text: string): boolean {
+  if (!/^\s*[[{]/.test(text)) return false;
+  try {
+    JSON.parse(text);
+    return true;
+  } catch {
+    // Broken JSON still counts as JSON, so people hear about the mistake.
+    return !/(^|[{;/\s])--[\w-]+\s*:/.test(text);
+  }
+}
 
 /** Only the fields a style really has, so an absent one can't blank a saved one. */
 const filled = (t: TypographyToken) => Object.fromEntries(Object.entries(t).filter(([, v]) => v !== undefined)) as unknown as TypographyToken;
 
 /** Reads JSON tokens or CSS variables into a design system that holds only what was in the text. */
-export function readTokens(text: string): DesignSystem {
+export function readTokens(raw: string): DesignSystem {
+  const text = raw.replace(/^\uFEFF/, "");
   const base: DesignSystem = { ...emptyDesignSystem("", ""), colors: {}, fonts: {}, fontImports: [], spacing: {}, radii: {}, shadows: {}, breakpoints: [] };
   let found: DesignSystem;
-  if (looksLikeJson(text)) {
+  if (isJson(text)) {
     try {
-      found = parseTokensJson(text.replace(/^\uFEFF/, ""), base);
+      found = parseTokensJson(text, base);
     } catch {
       throw new Error("This isn't valid JSON. Check for a missing bracket or comma.");
     }

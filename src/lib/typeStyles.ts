@@ -148,7 +148,10 @@ export const isStyleVar = (name: string) => STYLE_VAR.test(name);
 
 /** Some token files hold sizes as bare numbers, which browsers ignore: "48" becomes "48px". */
 function sizesWithUnits(ds: DesignSystem): DesignSystem {
-  const fixed = (t: TypographyToken) => (t.fontSize && withUnit(t.fontSize) !== t.fontSize ? { ...t, fontSize: withUnit(t.fontSize) } : t);
+  // Not line height: a bare number is right there.
+  const bare = (v: string | undefined) => !!v && withUnit(v) !== v;
+  const fixed = (t: TypographyToken) =>
+    bare(t.fontSize) || bare(t.letterSpacing) ? { ...t, ...(t.fontSize && { fontSize: withUnit(t.fontSize) }), ...(t.letterSpacing && { letterSpacing: withUnit(t.letterSpacing) }) } : t;
   return ds.typography.some((t) => fixed(t) !== t) ? { ...ds, typography: ds.typography.map(fixed) } : ds;
 }
 
