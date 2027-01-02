@@ -24,7 +24,7 @@ For setting it up (settings, database, sign-in, AI, storage, commands, ports), s
 |---|---|---|
 | Home `/` | everyone | Start from a prompt, open recent projects and sections, with tabs for each workspace, Personal and Shared with me. Users see the template gallery instead. |
 | Project `/p/[id]` | design team | All sections and pages of one site or brand. |
-| Project settings `/p/[id]/settings` | design team | Workspace, business type and description, design system (colours, type scale, spacing, radius, fonts, brand notes), breakpoints, accessibility target, CMS. |
+| Project settings `/p/[id]/settings` | design team | Six tabs with live examples: Basics (workspace, business, brand notes), Colors, Typography (fonts, type scale), Spacing and shape, Breakpoints, Brand and defaults (brand elements, accessibility target, CMS). Import adds JSON or CSS tokens and shows what changes first. One Save covers every tab. |
 | Section workspace `/s/[id]` | design team | Chat on the left (text, reference images, links, brand elements), three designs on the right. Pick one to open the visual editor. |
 | Review `/review`, `/review/[id]` | design team | Turn a finished section into a template: choose the editable parts, test as a user. Approvers and admins approve. |
 | Templates `/templates` | everyone | Gallery of approved templates. |

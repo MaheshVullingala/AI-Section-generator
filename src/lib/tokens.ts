@@ -1,3 +1,4 @@
+import { googleFontLink, isStyleVar, liftTextStyles } from "./typeStyles";
 import type { Breakpoint, DesignSystem } from "./types";
 
 export const DEFAULT_BREAKPOINTS: Breakpoint[] = [
@@ -31,7 +32,7 @@ export function emptyDesignSystem(name = "Untitled design system", id: string = 
       heading: "Inter, system-ui, sans-serif",
       body: "Inter, system-ui, sans-serif",
     },
-    fontImports: [],
+    fontImports: [googleFontLink("Inter")],
     typography: [],
     spacing: { xs: "4px", sm: "8px", md: "16px", lg: "24px", xl: "40px", "2xl": "64px" },
     radii: { sm: "4px", md: "8px", lg: "16px", full: "9999px" },
@@ -287,6 +288,10 @@ export function parseCssVariables(text: string, base: DesignSystem = emptyDesign
   for (const [name, own] of values) {
     const value = follow(own, [`--${name}`]);
     const lower = name.toLowerCase();
+    if (isStyleVar(name)) {
+      ds.other[name] = value; // becomes a text style below
+      continue;
+    }
     if (/font|family/.test(lower) && !/size|weight/.test(lower)) {
       ds.fonts[name.replace(/^(font-family-|font-)/, "")] = value;
       continue;
@@ -296,7 +301,7 @@ export function parseCssVariables(text: string, base: DesignSystem = emptyDesign
   }
   const imports = text.match(/@import\s+url\(["']?([^"')]+)["']?\)/g);
   if (imports) ds.fontImports = imports.map((i) => i.replace(/@import\s+url\(["']?|["']?\)/g, ""));
-  return ds;
+  return liftTextStyles(ds);
 }
 
 /** Token names the generated code must use, mapped to CSS custom properties. */

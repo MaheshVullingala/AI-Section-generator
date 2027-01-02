@@ -26,6 +26,7 @@ export interface Store {
   saveProject(p: Project): Promise<Project>;
   deleteProject(id: string): Promise<void>;
   listSections(projectId?: string): Promise<Section[]>;
+  countSections(projectId: string): Promise<number>;
   getSection(id: string): Promise<Section | null>;
   saveSection(s: Section): Promise<Section>;
   deleteSection(id: string): Promise<void>;
@@ -196,6 +197,9 @@ export const localStore: Store = {
   async listSections(projectId) {
     return readLocal<Section>(S_KEY).filter((s) => !projectId || s.projectId === projectId);
   },
+  async countSections(projectId) {
+    return read<Section>(S_KEY).filter((s) => s.projectId === projectId).length;
+  },
   async getSection(id) {
     return findLocal<Section>(S_KEY, id);
   },
@@ -338,6 +342,11 @@ export const supabaseStore: Store = {
     let q = sg().from("sections").select("data").order("updated_at", { ascending: false });
     if (projectId) q = q.eq("project_id", projectId);
     return check(await q)!.map((r: Row<Section>) => seen(r.data));
+  },
+  async countSections(projectId) {
+    const { count, error } = await sg().from("sections").select("id", { count: "exact", head: true }).eq("project_id", projectId);
+    if (error) throw error;
+    return count ?? 0;
   },
   async getSection(id) {
     const s = await fetchData<Section>("sections", id);
