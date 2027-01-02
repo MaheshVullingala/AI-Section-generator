@@ -1,0 +1,76 @@
+import { emptyDesignSystem, parseCssVariables, parseTokensJson } from "./tokens";
+import type { DesignSystem } from "./types";
+
+/** Importing tokens: read a file, show what it would change, then apply it. Nothing is lost without being named first. */
+
+const RECORDS = [
+  ["colors", "Colors"],
+  ["fonts", "Fonts"],
+  ["spacing", "Spacing"],
+  ["radii", "Corners"],
+  ["shadows", "Shadows"],
+  ["other", "Other values"],
+] as const;
+
+/** "add" keeps everything the file doesn't mention. "replace" swaps each group the file has, and leaves the other groups alone. */
+export type ImportMode = "add" | "replace";
+export interface ImportChange {
+  label: string;
+  added: string[];
+  changed: string[];
+  removed: string[];
+}
+
+export const looksLikeJson = (text: string) => /^[[{]/.test(text.replace(/^\uFEFF/, "").trim());
+
+/** Reads JSON tokens or CSS variables into a design system that holds only what was in the text. */
+export function readTokens(text: string): DesignSystem {
+  const base: DesignSystem = { ...emptyDesignSystem("", ""), colors: {}, fonts: {}, fontImports: [], spacing: {}, radii: {}, shadows: {}, breakpoints: [] };
+  let found: DesignSystem;
+  if (looksLikeJson(text)) {
+    try {
+      found = parseTokensJson(text.replace(/^\uFEFF/, ""), base);
+    } catch {
+      throw new Error("This isn't valid JSON. Check for a missing bracket or comma.");
+    }
+  } else found = parseCssVariables(text, base);
+  const any = RECORDS.some(([k]) => Object.keys(found[k]).length) || found.typography.length || found.breakpoints.length || found.fontImports.length;
+  if (!any) throw new Error("No design values found. Paste JSON tokens, or CSS with variables such as --color-primary.");
+  return found;
+}
+
+export function applyImport(now: DesignSystem, file: DesignSystem, mode: ImportMode): DesignSystem {
+  const next = { ...now };
+  const keep = mode === "add";
+  for (const [k] of RECORDS) if (Object.keys(file[k]).length) next[k] = { ...(keep ? now[k] : {}), ...file[k] };
+  if (file.typography.length) {
+    const inFile = new Map(file.typography.map((t) => [t.name, t]));
+    const known = new Set(now.typography.map((t) => t.name));
+    next.typography = keep ? [...now.typography.map((t) => ({ ...t, ...inFile.get(t.name) })), ...[...inFile.values()].filter((t) => !known.has(t.name))] : [...inFile.values()];
+  }
+  if (file.breakpoints.length) {
+    const inFile = new Map(file.breakpoints.map((b) => [b.name, b]));
+    const known = new Set(now.breakpoints.map((b) => b.name));
+    next.breakpoints = (keep ? [...now.breakpoints.map((b) => inFile.get(b.name) ?? b), ...[...inFile.values()].filter((b) => !known.has(b.name))] : [...inFile.values()]).sort((a, b) => a.width - b.width);
+  }
+  if (file.fontImports.length) next.fontImports = [...new Set([...(keep ? now.fontImports : []), ...file.fontImports])];
+  return next;
+}
+
+/** What applying it changes, group by group. Groups that stay the same are left out. */
+export function importChanges(now: DesignSystem, next: DesignSystem): ImportChange[] {
+  const compare = (label: string, a: Record<string, unknown>, b: Record<string, unknown>): ImportChange => ({
+    label,
+    added: Object.keys(b).filter((k) => !(k in a)),
+    changed: Object.keys(b).filter((k) => k in a && JSON.stringify(a[k]) !== JSON.stringify(b[k])),
+    removed: Object.keys(a).filter((k) => !(k in b)),
+  });
+  const named = <T extends { name: string }>(list: T[]) => Object.fromEntries(list.map((x) => [x.name, x]));
+  const links = (list: string[]) => Object.fromEntries(list.map((x) => [x, x]));
+  return [
+    ...RECORDS.map(([k, label]) => compare(label, now[k], next[k])),
+    compare("Text styles", named(now.typography), named(next.typography)),
+    compare("Breakpoints", named(now.breakpoints), named(next.breakpoints)),
+    compare("Font links", links(now.fontImports), links(next.fontImports)),
+  ].filter((c) => c.added.length + c.changed.length + c.removed.length);
+}
