@@ -55,19 +55,21 @@ function readLink(url: string): Promise<string[] | null> {
 export interface SampleFonts {
   /** A font stack for the examples, using the loaded copy when there is one. */
   css: (stack: string) => string;
-  /** False once it's certain that a font doesn't come from any of the links. */
+  /** True when a link couldn't be read (broken, or its site doesn't allow it), so a font may still come from it. */
+  unread: boolean;
+  /** False once the links were read and none of them delivered the font. */
   arrives: (stack: string) => boolean;
 }
 
 export function useSampleFonts(links: string[]): SampleFonts {
   const key = links.join("\n");
-  const [found, setFound] = useState<{ key: string; names: Set<string> }>({ key: "", names: new Set() });
+  const [found, setFound] = useState<{ key: string; names: Set<string>; unread: boolean }>({ key: "", names: new Set(), unread: false });
   useEffect(() => {
     let live = true;
     // Waits while a link is being typed.
     const timer = setTimeout(async () => {
-      const names = (await Promise.all(key.split("\n").filter(Boolean).map(readLink))).flatMap((n) => n ?? []);
-      if (live) setFound({ key, names: new Set(names) });
+      const results = await Promise.all(key.split("\n").filter(Boolean).map(readLink));
+      if (live) setFound({ key, names: new Set(results.flatMap((n) => n ?? [])), unread: results.includes(null) });
     }, 300);
     return () => {
       live = false;
@@ -88,5 +90,5 @@ export function useSampleFonts(links: string[]): SampleFonts {
     },
     [found, key],
   );
-  return { css, arrives };
+  return { css, arrives, unread: found.unread };
 }

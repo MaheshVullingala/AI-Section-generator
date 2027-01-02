@@ -37,7 +37,7 @@ export function SpacingTab({ ds, onChange, readOnly }: { ds: DesignSystem; onCha
           )}
         />
       </Card>
-      <div className="grid items-start gap-5 xl:grid-cols-2">
+      <div className="space-y-5">
         <Card>
           <h3 className="mb-1 font-semibold text-slate-900">Corners</h3>
           <TokenRows

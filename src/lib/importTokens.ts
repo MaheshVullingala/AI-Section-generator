@@ -1,5 +1,6 @@
 import { emptyDesignSystem, parseCssVariables, parseTokensJson } from "./tokens";
-import type { DesignSystem } from "./types";
+import { liftTextStyles } from "./typeStyles";
+import type { DesignSystem, TypographyToken } from "./types";
 
 /** Importing tokens: read a file, show what it would change, then apply it. Nothing is lost without being named first. */
 
@@ -21,7 +22,11 @@ export interface ImportChange {
   removed: string[];
 }
 
-export const looksLikeJson = (text: string) => /^[[{]/.test(text.replace(/^\uFEFF/, "").trim());
+/** JSON starts with a bracket, but so does CSS like [data-theme] { --color-text: #111 }. */
+export const looksLikeJson = (text: string) => /^\s*[[{]/.test(text.replace(/^\uFEFF/, "")) && !/(^|[{;\s])--[\w-]+\s*:/.test(text);
+
+/** Only the fields a style really has, so an absent one can't blank a saved one. */
+const filled = (t: TypographyToken) => Object.fromEntries(Object.entries(t).filter(([, v]) => v !== undefined)) as unknown as TypographyToken;
 
 /** Reads JSON tokens or CSS variables into a design system that holds only what was in the text. */
 export function readTokens(text: string): DesignSystem {
@@ -34,6 +39,7 @@ export function readTokens(text: string): DesignSystem {
       throw new Error("This isn't valid JSON. Check for a missing bracket or comma.");
     }
   } else found = parseCssVariables(text, base);
+  found = liftTextStyles({ ...found, typography: found.typography.map(filled) });
   const any = RECORDS.some(([k]) => Object.keys(found[k]).length) || found.typography.length || found.breakpoints.length || found.fontImports.length;
   if (!any) throw new Error("No design values found. Paste JSON tokens, or CSS with variables such as --color-primary.");
   return found;
@@ -66,10 +72,18 @@ export function importChanges(now: DesignSystem, next: DesignSystem): ImportChan
     removed: Object.keys(a).filter((k) => !(k in b)),
   });
   const named = <T extends { name: string }>(list: T[]) => Object.fromEntries(list.map((x) => [x.name, x]));
+  const FIELDS: [keyof TypographyToken, string][] = [["fontFamily", "font"], ["fontSize", "size"], ["fontWeight", "weight"], ["lineHeight", "line height"], ["letterSpacing", "letter spacing"]];
+  // A style that stays can still lose some of its values when it's replaced: those are named too.
+  const text = compare("Text styles", named(now.typography), named(next.typography));
+  for (const t of now.typography) {
+    const after = next.typography.find((x) => x.name === t.name);
+    const lost = after ? FIELDS.filter(([k]) => t[k] && !after[k]).map(([, l]) => l) : [];
+    if (lost.length) text.removed.push(`${t.name} (${lost.join(", ")})`);
+  }
   const links = (list: string[]) => Object.fromEntries(list.map((x) => [x, x]));
   return [
     ...RECORDS.map(([k, label]) => compare(label, now[k], next[k])),
-    compare("Text styles", named(now.typography), named(next.typography)),
+    text,
     compare("Breakpoints", named(now.breakpoints), named(next.breakpoints)),
     compare("Font links", links(now.fontImports), links(next.fontImports)),
   ].filter((c) => c.added.length + c.changed.length + c.removed.length);

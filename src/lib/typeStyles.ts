@@ -146,13 +146,19 @@ const STYLE_VAR = /^text-(.+)-(size|weight|line-height|letter-spacing|family)$/;
 const PART: Record<string, keyof TypographyToken> = { size: "fontSize", weight: "fontWeight", "line-height": "lineHeight", "letter-spacing": "letterSpacing", family: "fontFamily" };
 export const isStyleVar = (name: string) => STYLE_VAR.test(name);
 
+/** Some token files hold sizes as bare numbers, which browsers ignore: "48" becomes "48px". */
+function sizesWithUnits(ds: DesignSystem): DesignSystem {
+  const fixed = (t: TypographyToken) => (t.fontSize && withUnit(t.fontSize) !== t.fontSize ? { ...t, fontSize: withUnit(t.fontSize) } : t);
+  return ds.typography.some((t) => fixed(t) !== t) ? { ...ds, typography: ds.typography.map(fixed) } : ds;
+}
+
 /**
  * Turns "other" values such as text-h1-size into text styles. They are written after the text styles,
  * so until they're moved they win and changing the style does nothing.
  */
 export function liftTextStyles(ds: DesignSystem): DesignSystem {
   const found = Object.entries(ds.other).filter(([k]) => isStyleVar(k));
-  if (!found.length) return ds;
+  if (!found.length) return sizesWithUnits(ds);
   const typography = ds.typography.map((t) => ({ ...t }));
   for (const [k, v] of found) {
     const [, name, part] = k.match(STYLE_VAR)!;
@@ -160,5 +166,5 @@ export function liftTextStyles(ds: DesignSystem): DesignSystem {
     if (!t) typography.push((t = { name }));
     t[PART[part]] = v;
   }
-  return { ...ds, typography, other: Object.fromEntries(Object.entries(ds.other).filter(([k]) => !isStyleVar(k))) };
+  return sizesWithUnits({ ...ds, typography, other: Object.fromEntries(Object.entries(ds.other).filter(([k]) => !isStyleVar(k))) });
 }

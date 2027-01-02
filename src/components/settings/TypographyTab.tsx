@@ -14,6 +14,7 @@ import {
   styleLabel,
   toPx,
   trackingEm,
+  withUnit,
 } from "@/lib/typeStyles";
 import type { DesignSystem, TypographyToken } from "@/lib/types";
 import { Button, Card, cx, DraftInput, Field, Input, Select, Textarea } from "../ui";
@@ -50,7 +51,8 @@ export function sampleStyle(ds: DesignSystem, t: TypographyToken, fonts: SampleF
 
 /** A number that updates the example while it's typed. Values that aren't plain numbers are edited as text. */
 function Measure({ label, value, raw, min, max, step, onNumber, onRaw, className }: { label: string; value: number | null; raw: string; min: number; max: number; step: number; onNumber: (n: number) => void; onRaw: (v: string) => void; className?: string }) {
-  if (value === null) return <Input aria-label={label} value={raw} onChange={(e) => onRaw(e.target.value)} className={className} />;
+  // Kept until it's finished: half a value could read as a plain number and swap the field while typing.
+  if (value === null) return <DraftInput aria-label={label} value={raw} onCommit={(v) => v.trim() && onRaw(v.trim())} className={className} />;
   const ok = (v: string) => !!v.trim() && Number(v) >= min && Number(v) <= max;
   return (
     <DraftInput
@@ -83,7 +85,7 @@ function StyleRow({ ds, t, text, fonts, open, readOnly, onToggle, onChange, onRe
           </button>
         )}
         <div className="ml-auto flex items-center gap-1.5 text-sm text-slate-500">
-          <Measure label={`${label} size`} value={t.fontSize ? px : 16} raw={t.fontSize ?? ""} min={MIN} max={MAX} step={0.1} onNumber={(n) => onChange(resize(t, n))} onRaw={(fontSize) => onChange({ ...t, fontSize })} className="max-w-24 text-right" />
+          <Measure label={`${label} size`} value={t.fontSize ? px : 16} raw={t.fontSize ?? ""} min={MIN} max={MAX} step={0.1} onNumber={(n) => onChange(resize(t, n))} onRaw={(v) => onChange({ ...t, fontSize: withUnit(v) })} className="max-w-24 text-right" />
           {px !== null && "px"}
         </div>
       </div>
@@ -196,7 +198,11 @@ export function TypographyTab({ ds, onChange, fonts, readOnly }: { ds: DesignSys
         {missing.length > 0 && (
           <div role="status" className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900">
             <p className="min-w-0 flex-1 basis-72">
-              {missing.join(", ")} {fixable ? "has no font link" : "didn't load"}, so the examples and your sections may show a substitute font. {!fixable && "Check the font links below, or pick another font."}
+              {missing.join(", ")} {fixable
+                ? "has no font link, so the examples and your sections may show a substitute font."
+                : fonts.unread
+                  ? "couldn't be checked, because one of the font links can't be read from here. The examples may show a substitute font. Check the link, or look at a section's preview."
+                  : "isn't in any of your font links, so the examples and your sections may show a substitute font. Check the links below, or pick another font."}
             </p>
             {fixable && !readOnly && (
               <Button type="button" variant="secondary" onClick={() => onChange(fixed)}>

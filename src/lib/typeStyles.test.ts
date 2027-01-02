@@ -82,3 +82,18 @@ it("adds only the font links that are missing", () => {
   const ds = { ...emptyDesignSystem("A", "a"), fontImports: [googleFontLink("Lato")] };
   expect(addFontLinks(ds, ["Lato", "Inter", "Acme"]).fontImports).toEqual([googleFontLink("Lato"), googleFontLink("Inter")]);
 });
+
+describe("importing JSON text styles", () => {
+  const h1 = { name: "h1", fontFamily: "Lato", fontSize: "40px", fontWeight: "700", lineHeight: "1.2" };
+  const now = { ...emptyDesignSystem("Mine", "a"), typography: [h1] };
+  const file = readTokens(JSON.stringify({ text: { h1: { $type: "typography", $value: { fontSize: 48 } } } }));
+  it("keeps the fields the file leaves out, and gives bare sizes a unit", () => {
+    expect(applyImport(now, file, "add").typography).toEqual([{ ...h1, fontSize: "48px" }]);
+  });
+  it("names the fields a replaced style loses", () => {
+    expect(importChanges(now, applyImport(now, file, "replace"))[0].removed).toEqual(["h1 (font, weight, line height)"]);
+  });
+  it("reads CSS that starts with an attribute selector", () => {
+    expect(readTokens('[data-theme="light"] { --color-primary: #123456; }').colors).toEqual({ primary: "#123456" });
+  });
+});
